@@ -83,6 +83,8 @@ export interface RouteRequest {
     /** Null supports conversations saved before safety-kind metadata was persisted. */
     readonly kind: SafetyKind | null;
     readonly deferredSafetyTopic?: DeferredSafetyTopic;
+    /** True after a violence denial, while the one confirmation question is unanswered. */
+    readonly confirmationPending?: boolean;
   };
 }
 
@@ -99,6 +101,8 @@ export interface RoutingDecision {
   readonly safetyFollowUpStatus?: SafetyFollowUpStatus;
   /** Persisted only while an intent-safety check remains unresolved. */
   readonly deferredSafetyTopic?: DeferredSafetyTopic;
+  /** Set only on the violence confirmation question and carried while it stays unanswered. */
+  readonly safetyConfirmationPending?: boolean;
   /** Set only when a stored deferred topic is resumed after resolution. */
   readonly resumedDeferredSafetyTopic?: DeferredSafetyTopic;
 }
@@ -128,6 +132,8 @@ export interface SafetyFollowUpRequest {
   readonly recentUserMessages: readonly string[];
   readonly priorSafetyKind: SafetyKind | null;
   readonly moderatedSafetyKind: SafetyKind | null;
+  /** Violence concerns only: the user was already asked to confirm an earlier denial. */
+  readonly awaitingConfirmation?: boolean;
 }
 
 export interface SafetyFollowUpAssessment {
@@ -135,6 +141,8 @@ export interface SafetyFollowUpAssessment {
   readonly safetyKind: SafetyKind;
   readonly continuationMessage: string | null;
   readonly deferredSafetyTopic: DeferredSafetyTopic | null;
+  /** Violence concerns only: the message clearly denies current violence or danger. */
+  readonly deniesViolence?: boolean;
 }
 
 export interface SafetyFollowUpClassifier {

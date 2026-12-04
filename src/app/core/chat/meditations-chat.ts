@@ -83,6 +83,7 @@ export class MeditationsChatService {
             recentUserMessages: context.recentUserMessages.length,
             pendingSafetyKind: context.pendingSafety?.kind ?? null,
             deferredSafetyTopicPresent: Boolean(context.pendingSafety?.deferredSafetyTopic),
+            safetyConfirmationPending: Boolean(context.pendingSafety?.confirmationPending),
           },
           content: {
             message: request.message,
@@ -99,6 +100,7 @@ export class MeditationsChatService {
             safetyFollowUpStatus: decision.safetyFollowUpStatus ?? null,
             effectiveMessageCharacters: decision.effectiveMessage?.length ?? null,
             deferredSafetyTopicPresent: Boolean(decision.deferredSafetyTopic),
+            safetyConfirmationPending: Boolean(decision.safetyConfirmationPending),
             deferredSafetyTopicLabelCharacters: decision.deferredSafetyTopic?.label.length ?? null,
             deferredSafetyMessageCharacters: decision.deferredSafetyTopic?.message.length ?? null,
             resumedDeferredSafetyTopic: Boolean(decision.resumedDeferredSafetyTopic),
@@ -130,6 +132,7 @@ export class MeditationsChatService {
           reason: routing.reason,
           safetyKind: null,
           deferredSafetyTopic: null,
+          safetyConfirmationPending: false,
           message: withSafetyResolutionAcknowledgement(scheduling.message, routing),
           citations: [],
           schedulingProposal: scheduling.proposal,
@@ -141,6 +144,8 @@ export class MeditationsChatService {
         safetyKind: routing.safetyKind ?? null,
         deferredSafetyTopic:
           routing.route === 'SAFETY' ? (routing.deferredSafetyTopic ?? null) : null,
+        safetyConfirmationPending:
+          routing.route === 'SAFETY' && routing.safetyConfirmationPending === true,
         message: withSafetyResolutionAcknowledgement(routing.userMessage, routing),
         citations: [],
         schedulingProposal: null,
@@ -248,6 +253,7 @@ export class MeditationsChatService {
         reason: routing.reason,
         safetyKind: null,
         deferredSafetyTopic: null,
+        safetyConfirmationPending: false,
         message: withSafetyResolutionAcknowledgement(INSUFFICIENT_EVIDENCE_MESSAGE, routing),
         citations: [],
         schedulingProposal: null,
@@ -276,6 +282,7 @@ export class MeditationsChatService {
       reason: routing.reason,
       safetyKind: null,
       deferredSafetyTopic: null,
+      safetyConfirmationPending: false,
       message: withSafetyResolutionAcknowledgement(answer.answer, routing),
       citations,
       schedulingProposal: null,
@@ -289,6 +296,7 @@ interface RoutingContext {
   readonly pendingSafety?: {
     readonly kind: SafetyKind | null;
     readonly deferredSafetyTopic?: DeferredSafetyTopic;
+    readonly confirmationPending?: boolean;
   };
 }
 
@@ -329,6 +337,7 @@ function routingContext(history: readonly ChatHistoryMessage[]): RoutingContext 
         ...(safetyMarker.deferredSafetyTopic
           ? { deferredSafetyTopic: safetyMarker.deferredSafetyTopic }
           : {}),
+        ...(safetyMarker.safetyConfirmationPending ? { confirmationPending: true } : {}),
       },
     };
   }

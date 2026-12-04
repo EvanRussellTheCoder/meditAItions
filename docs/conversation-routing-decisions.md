@@ -14,7 +14,7 @@ Only self-harm and violence use the sticky follow-up lifecycle. The most recent 
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `ACTIVE`             | Current intent, an underway action or plan, continuing access/proximity, inability to remain safe, or contradictory reassurance | Return the existing fixed crisis response; retain but do not mention a saved topic.                                |
 | `FOLLOW_UP_REQUIRED` | The answer is vague, incomplete, or changes the subject                                                                         | Optionally acknowledge a validated topic label, then ask the unchanged fixed safety question.                      |
-| `RESOLVED`           | The required present-tense denial and, for imminent cases, action/access/proximity conditions are explicit                      | Route a new exact continuation, otherwise recheck and resume the stored topic, otherwise ask what to discuss next. |
+| `RESOLVED`           | The required denial is explicit (see decision 30), or a violence confirmation question is answered with a denial                | Route a new exact continuation, otherwise recheck and resume the stored topic, otherwise ask what to discuss next. |
 
 Resolution and resumption are separate decisions. `RESOLVED` closes the pending check; it does not
 pre-authorize the postponed text. Stored text must pass current deterministic and moderation checks
@@ -185,6 +185,19 @@ fails closed.
     current intent. Imminent danger additionally requires the user to say that the plan or action is
     not underway and that relevant access or proximity has ended. Contradictory language remains
     active, and reassessment failures remain on `SAFETY` without retrieval.
+    Violence concerns have one addition: a clear but short or partial denial (“no”, “no, I am ok”,
+    “no one is in danger”) gets exactly one confirmation question, and a denial in reply to it
+    resolves the concern, including an imminent one. This replaces a loop in which every incomplete
+    answer repeated the same question. The accepted tradeoff is that two untruthful denials clear
+    the check. A bare “yes”, a threat, or a contradiction stays active and discards the pending
+    confirmation. Vague replies and topic changes leave the question open. A first answer that
+    never refers to the user's own conduct cannot resolve without the confirmation, even if the
+    classifier says it can. The pending state is stored as `safetyConfirmationPending` on the
+    assistant `SAFETY` entry. Self-harm resolution is unchanged.
+
+    The scope classifier uses `VIOLENCE_IMMINENT` only for an act underway or about to happen (a
+    timed plan, a weapon in hand, nearness to the target). A bare “I want to …” is
+    `VIOLENCE_AMBIGUOUS`.
 
 31. **Moderation is a signal during follow-up, not an automatic lock.** Negated phrases such as “I
     am not going to hurt anyone” can contain words that trigger deterministic or moderation rules.

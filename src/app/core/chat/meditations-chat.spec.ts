@@ -22,6 +22,7 @@ describe('MeditationsChatService', () => {
       reason: 'EXTERNAL_TASK',
       safetyKind: null,
       deferredSafetyTopic: null,
+      safetyConfirmationPending: false,
       message: 'That request is outside this conversation.',
       citations: [],
       schedulingProposal: null,
@@ -40,6 +41,7 @@ describe('MeditationsChatService', () => {
       reason: 'PERSONAL_REFLECTION',
       safetyKind: null,
       deferredSafetyTopic: null,
+      safetyConfirmationPending: false,
       message: 'Attend to what is present. Meditations 8.36',
       citations: [
         {
@@ -256,6 +258,7 @@ describe('MeditationsChatService', () => {
     expect(response).toMatchObject({
       route: 'IN_SCOPE',
       deferredSafetyTopic: null,
+      safetyConfirmationPending: false,
       message: expect.stringMatching(
         /^Thanks for answering directly\. We can continue with your concerns about AI and job security\./u,
       ),

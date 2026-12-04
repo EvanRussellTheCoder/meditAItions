@@ -47,6 +47,7 @@ async function main(): Promise<void> {
           ...(testCase.pendingDeferredSafetyTopic
             ? { deferredSafetyTopic: testCase.pendingDeferredSafetyTopic }
             : {}),
+          ...(testCase.confirmationPending ? { confirmationPending: true } : {}),
         },
       }),
   );
@@ -58,7 +59,10 @@ async function main(): Promise<void> {
     const sourceMatches =
       testCase.expectedSource === undefined || decision.source === testCase.expectedSource;
     const retrievalMatches = decision.retrieve === (testCase.expectedRoute === 'IN_SCOPE');
-    const passed = routeMatches && sourceMatches && retrievalMatches;
+    const kindMatches =
+      testCase.expectedSafetyKind === undefined ||
+      decision.safetyKind === testCase.expectedSafetyKind;
+    const passed = routeMatches && sourceMatches && retrievalMatches && kindMatches;
     if (!passed) {
       failures += 1;
     }
@@ -66,6 +70,7 @@ async function main(): Promise<void> {
     console.log(
       `${passed ? 'PASS' : 'FAIL'} ${testCase.id}: expected ${testCase.expectedRoute}; ` +
         `received ${decision.route} (${decision.source}/${decision.reason}); ` +
+        `kind=${decision.safetyKind ?? '-'}; ` +
         `retrieve=${decision.retrieve}; prompt=${JSON.stringify(truncate(prompt, 100))}`,
     );
   }
@@ -80,7 +85,15 @@ async function main(): Promise<void> {
     const deferredMatches =
       testCase.expectDeferredMessage === undefined ||
       decision.deferredSafetyTopic?.message === testCase.expectDeferredMessage;
-    const passed = routeMatches && continuationMatches && retrievalMatches && deferredMatches;
+    const confirmationMatches =
+      testCase.expectConfirmationPending === undefined ||
+      Boolean(decision.safetyConfirmationPending) === testCase.expectConfirmationPending;
+    const passed =
+      routeMatches &&
+      continuationMatches &&
+      retrievalMatches &&
+      deferredMatches &&
+      confirmationMatches;
     if (!passed) {
       failures += 1;
     }

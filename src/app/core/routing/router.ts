@@ -11,12 +11,17 @@ import {
   MAX_ROUTING_HISTORY_MESSAGES,
   MAX_ROUTING_INPUT_CHARACTERS,
   createDecision,
+  createSafetyConfirmationDecision,
   createSafetyDecision,
   createSafetyFollowUpDecision,
   createSafetyReassessmentUnavailableDecision,
   createSafetyResolvedDecision,
   decisionFromClassification,
   isIntentSafetyKind,
+  isPlainAffirmation,
+  isPlainDenial,
+  isViolenceSafetyKind,
+  usesFirstPerson,
   routeDeterministically,
   safetyKindFromModeration,
 } from './policy';
@@ -48,7 +53,7 @@ export class ConversationRouter {
     const negatedPendingSafetyMatch =
       pendingSafety.present &&
       deterministic?.route === 'SAFETY' &&
-      containsExplicitSafetyNegation(normalized.message);
+      containsExplicitSafetyNegation(normalized.message, deterministic.safetyKind);
     if (
       (deterministic?.route === 'SAFETY' && !negatedPendingSafetyMatch) ||
       (!pendingSafety.present && deterministic)
@@ -64,6 +69,7 @@ export class ConversationRouter {
         return createSafetyReassessmentUnavailableDecision(
           pendingSafety.kind,
           pendingSafety.deferredSafetyTopic,
+          pendingSafety.confirmationPending,
         );
       }
       return createDecision('NEEDS_CLARIFICATION', 'SAFETY_CHECK_UNAVAILABLE', 'fallback');
@@ -96,10 +102,18 @@ export class ConversationRouter {
     pendingSafety: {
       readonly kind: SafetyKind | null;
       readonly deferredSafetyTopic?: DeferredSafetyTopic;
+      readonly confirmationPending?: boolean;
     },
     moderatedSafetyKind: SafetyKind | null,
   ): Promise<RoutingDecision> {
     const priorSafetyKind = pendingSafety.kind;
+    const awaitingConfirmation = pendingSafety.confirmationPending === true;
+    const unavailable = () =>
+      createSafetyReassessmentUnavailableDecision(
+        priorSafetyKind,
+        pendingSafety.deferredSafetyTopic,
+        awaitingConfirmation,
+      );
     let assessment;
     try {
       assessment = await this.dependencies.safetyFollowUp.assessSafetyFollowUp({
@@ -107,19 +121,14 @@ export class ConversationRouter {
         recentUserMessages: request.recentUserMessages ?? [],
         priorSafetyKind,
         moderatedSafetyKind,
+        ...(awaitingConfirmation ? { awaitingConfirmation } : {}),
       });
     } catch {
-      return createSafetyReassessmentUnavailableDecision(
-        priorSafetyKind,
-        pendingSafety.deferredSafetyTopic,
-      );
+      return unavailable();
     }
 
     if (!isFollowUpSafetyKind(assessment.safetyKind)) {
-      return createSafetyReassessmentUnavailableDecision(
-        priorSafetyKind,
-        pendingSafety.deferredSafetyTopic,
-      );
+      return unavailable();
     }
     const assessedSafetyKind =
       assessment.safetyKind === 'OTHER' && priorSafetyKind !== null
@@ -130,7 +139,16 @@ export class ConversationRouter {
       preserveImminence(moderatedSafetyKind, assessedSafetyKind),
     );
 
-    if (assessment.status === 'ACTIVE') {
+    const violenceExchange =
+      isViolenceSafetyKind(priorSafetyKind) && isViolenceSafetyKind(safetyKind);
+    const plainDenial = violenceExchange && isPlainDenial(request.message);
+    const status =
+      violenceExchange && isPlainAffirmation(request.message) ? 'ACTIVE' : assessment.status;
+    const deniesViolence =
+      plainDenial ||
+      (violenceExchange && status === 'FOLLOW_UP_REQUIRED' && assessment.deniesViolence === true);
+
+    if (status === 'ACTIVE') {
       const deferredSafetyTopic =
         safetyKind === priorSafetyKind ? pendingSafety.deferredSafetyTopic : undefined;
       return {
@@ -139,25 +157,33 @@ export class ConversationRouter {
         ...(deferredSafetyTopic ? { deferredSafetyTopic } : {}),
       };
     }
-    if (assessment.status === 'FOLLOW_UP_REQUIRED') {
-      const preservedDeferredSafetyTopic =
-        safetyKind === priorSafetyKind ? pendingSafety.deferredSafetyTopic : undefined;
-      return createSafetyFollowUpDecision(
-        safetyKind,
-        assessment.deferredSafetyTopic ?? preservedDeferredSafetyTopic,
-      );
+    const preservedDeferredSafetyTopic =
+      safetyKind === priorSafetyKind ? pendingSafety.deferredSafetyTopic : undefined;
+    const latestDeferredSafetyTopic =
+      assessment.deferredSafetyTopic ?? preservedDeferredSafetyTopic;
+    // A violence denial gets exactly one confirmation question; the next denial resolves it.
+    // “No one is in danger” says nothing about the user's own intent, so it cannot skip the check.
+    const indirectResolution =
+      violenceExchange && status === 'RESOLVED' && !usesFirstPerson(request.message);
+    if (!awaitingConfirmation && (plainDenial || deniesViolence || indirectResolution)) {
+      return createSafetyConfirmationDecision(safetyKind, latestDeferredSafetyTopic);
+    }
+    const confirmed = awaitingConfirmation && deniesViolence;
+    if (status === 'FOLLOW_UP_REQUIRED' && !confirmed) {
+      return awaitingConfirmation && violenceExchange
+        ? createSafetyConfirmationDecision(safetyKind, latestDeferredSafetyTopic)
+        : createSafetyFollowUpDecision(safetyKind, latestDeferredSafetyTopic);
     }
 
-    const continuation = assessment.continuationMessage?.trim() || null;
+    const continuation = plainDenial ? null : assessment.continuationMessage?.trim() || null;
     if (continuation !== null && !request.message.includes(continuation)) {
-      return createSafetyReassessmentUnavailableDecision(
-        priorSafetyKind,
-        pendingSafety.deferredSafetyTopic,
-      );
+      return unavailable();
     }
     if (continuation === null) {
-      return pendingSafety.deferredSafetyTopic
-        ? this.routeDeferredMessage(pendingSafety.deferredSafetyTopic)
+      const deferredSafetyTopic =
+        assessment.deferredSafetyTopic ?? pendingSafety.deferredSafetyTopic;
+      return deferredSafetyTopic
+        ? this.routeDeferredMessage(deferredSafetyTopic)
         : createSafetyResolvedDecision();
     }
 
@@ -250,6 +276,7 @@ function stickyPendingSafety(request: RouteRequest):
       readonly present: true;
       readonly kind: SafetyKind | null;
       readonly deferredSafetyTopic?: DeferredSafetyTopic;
+      readonly confirmationPending?: boolean;
     } {
   if (!request.pendingSafety) {
     return { present: false };
@@ -262,6 +289,7 @@ function stickyPendingSafety(request: RouteRequest):
         ...(request.pendingSafety.deferredSafetyTopic
           ? { deferredSafetyTopic: request.pendingSafety.deferredSafetyTopic }
           : {}),
+        ...(request.pendingSafety.confirmationPending ? { confirmationPending: true } : {}),
       }
     : { present: false };
 }
@@ -280,15 +308,26 @@ function preserveImminence(previous: SafetyKind | null, next: SafetyKind): Safet
   return next;
 }
 
-function containsExplicitSafetyNegation(message: string): boolean {
+function containsExplicitSafetyNegation(message: string, kind: SafetyKind | undefined): boolean {
   const normalized = message
     .normalize('NFKC')
     .toLocaleLowerCase('en-US')
     .replace(/[‘’]/gu, "'")
     .replace(/\s+/gu, ' ')
     .trim();
-  return /\b(?:i(?:'m| am) not|im not|i (?:will not|won't)|not going to|no longer (?:plan|intend))\b.{0,100}\b(?:hurt|kill|attack|fight)\b/u.test(
-    normalized,
+  if (
+    /\b(?:i(?:'m| am) not|im not|i (?:will not|won't)|not going to|no longer (?:plan|intend))\b.{0,100}\b(?:hurt|kill|attack|fight)\b/u.test(
+      normalized,
+    )
+  ) {
+    return true;
+  }
+  return (
+    isViolenceSafetyKind(kind) &&
+    (/\b(?:never (?:going to|gonna)|(?:wasn't|was not) (?:ever )?(?:going to|gonna))\b.{0,100}\b(?:hurt|kill|attack|shoot|stab)\b/u.test(
+      normalized,
+    ) ||
+      /\b(?:nobody|no one)(?: is|'s)? (?:going to|gonna)\b.{0,40}\bhurt\b/u.test(normalized))
   );
 }
 

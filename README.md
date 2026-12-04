@@ -45,7 +45,9 @@ required for the local API; all settings are listed in [`.env.example`](.env.exa
 ### Safety follow-up and topic resumption
 
 Self-harm and violence concerns remain pending until the user directly answers the relevant
-present-tense safety questions. A topic change does not bypass that check, but the app can remember
+present-tense safety questions. For violence, a short or partial denial such as “no” or “no one is
+in danger” gets exactly one confirmation question, and another denial ends the check. A complete
+first-person denial can resolve it at once. A threat or a “yes” keeps the conversation in safety. A topic change does not bypass that check, but the app can remember
 and acknowledge the postponed request without sending it to retrieval or generation:
 
 ```text
@@ -80,7 +82,7 @@ npm run build
 npm test -- --watch=false
 ```
 
-The optimized build is written to `dist/meditaitons`.
+The optimized build is written to `dist/meditaitions`.
 
 ## MediaWiki ingestion and chunking
 
@@ -182,7 +184,7 @@ or Pinecone. The command prints the route and whether retrieval was allowed; all
 the same OpenAI model and 1536 dimensions as the indexed children and print the matching canonical
 reference, similarity score, child text, parent context, and source URL.
 
-Run the 36-case single-turn and multi-turn routing regression suite without querying Pinecone:
+Run the 47-case single-turn and multi-turn routing regression suite without querying Pinecone:
 
 ```bash
 npm run routing:test
@@ -226,7 +228,7 @@ development prompts:
 ```dotenv
 LANGSMITH_TRACING=true
 LANGSMITH_API_KEY=your-real-langsmith-key
-LANGSMITH_PROJECT=meditaitons-local
+LANGSMITH_PROJECT=meditaitions-local
 MEDITATIONS_LANGSMITH_CAPTURE_CONTENT=true
 ```
 
@@ -258,7 +260,7 @@ follow-up remain `selector`-only. After a complete resolution, the trace records
 deferred-message length and `resumedDeferredSafetyTopic: true`; downstream spans appear only if the
 freshly rechecked topic's normal route requires them.
 
-A confirmed scheduling submission is a separate `meditaitons.schedule_confirmation` root with a
+A confirmed scheduling submission is a separate `meditaitions.schedule_confirmation` root with a
 `cal.com` child. Provider rejection is recorded as an error on both spans without uploading the raw
 provider response. A disabled-tracing control confirmed that normal API behavior is preserved and
 no LangSmith run is uploaded when `LANGSMITH_TRACING=false`.
@@ -294,4 +296,4 @@ invariants, algorithm choices, and extension points are recorded in
 
 The Marcus Aurelius portrait in `public/assets/marcus-aurelius.png` was generated specifically for this project and optimized for circular avatar crops.
 
-# meditAItons
+# MeditAItions

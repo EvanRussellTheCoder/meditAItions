@@ -105,7 +105,7 @@ export class CalComClient implements MeditationCalendarGateway {
           },
           metadata: {
             proposalId: request.proposalId,
-            source: 'meditaitons',
+            source: 'meditaitions',
           },
         }),
         signal: AbortSignal.timeout(25_000),

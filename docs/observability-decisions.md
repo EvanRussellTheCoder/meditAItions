@@ -154,8 +154,8 @@ The separation is intentional: merely seeing a scheduling proposal must never im
 was written to Cal.com.
 
 When LangSmith tracing is enabled, the same scheduling request appears as one
-`meditaitons.schedule_confirmation` root with a nested `cal.com` span. The `requestId` metadata joins
-that trace to the terminal sequence above. In-scope chat appears as a `meditaitons.chat` root with
+`meditaitions.schedule_confirmation` root with a nested `cal.com` span. The `requestId` metadata joins
+that trace to the terminal sequence above. In-scope chat appears as a `meditaitions.chat` root with
 only the child stages that ran; blocked routes therefore have no embedding or retrieval span.
 
 For route-complete smoke testing, use a unique `X-Request-Id` for each synthetic request and search

@@ -5,7 +5,7 @@ import type {
   PipelineTracer,
 } from '../src/app/core/observability';
 
-const DEFAULT_LANGSMITH_PROJECT = 'meditaitons-local';
+const DEFAULT_LANGSMITH_PROJECT = 'meditaitions-local';
 const MAX_TRACE_STRING_CHARACTERS = 12_000;
 const MAX_TRACE_ARRAY_ITEMS = 50;
 const MAX_TRACE_DEPTH = 8;
@@ -137,7 +137,7 @@ class LangSmithPipelineTracer implements PipelineTracer {
         name: operation.name,
         run_type: operation.runType ?? 'chain',
         project_name: this.project,
-        tags: ['meditaitons', 'runtime-api', 'synthetic-development', ...(operation.tags ?? [])],
+        tags: ['meditaitions', 'runtime-api', 'synthetic-development', ...(operation.tags ?? [])],
         metadata: redactTraceRecord({
           requestId: operation.requestId,
           captureContent: this.captureContent,

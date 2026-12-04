@@ -10,7 +10,12 @@ import {
   MeditationScheduleProposal,
 } from '../models/chat.models';
 import { CONVERSATION_ROUTES, ROUTING_REASONS, SAFETY_KINDS } from '../routing/types';
-import { isDeferredSafetyTopic, isIntentSafetyKind, isSafetyKind } from '../routing/policy';
+import {
+  isDeferredSafetyTopic,
+  isIntentSafetyKind,
+  isSafetyKind,
+  isViolenceSafetyKind,
+} from '../routing/policy';
 
 @Injectable({ providedIn: 'root' })
 export class ChatApiClient {
@@ -46,6 +51,7 @@ function validateResponse(value: unknown): ChatApiResponse {
   const reason = value['reason'];
   const safetyKind = value['safetyKind'];
   const deferredSafetyTopic = value['deferredSafetyTopic'];
+  const safetyConfirmationPending = value['safetyConfirmationPending'];
   const message = value['message'];
   const citationsValue = value['citations'];
   const schedulingProposalValue = value['schedulingProposal'];
@@ -81,6 +87,12 @@ function validateResponse(value: unknown): ChatApiResponse {
   ) {
     throw invalidResponse();
   }
+  if (
+    typeof safetyConfirmationPending !== 'boolean' ||
+    (safetyConfirmationPending && !isViolenceSafetyKind(safetyKind))
+  ) {
+    throw invalidResponse();
+  }
   if (route !== 'SCHEDULE' && schedulingProposal !== null) {
     throw invalidResponse();
   }
@@ -89,6 +101,7 @@ function validateResponse(value: unknown): ChatApiResponse {
     reason: reason as ChatApiResponse['reason'],
     safetyKind: safetyKind as ChatApiResponse['safetyKind'],
     deferredSafetyTopic: deferredSafetyTopic as ChatApiResponse['deferredSafetyTopic'],
+    safetyConfirmationPending,
     message: message.trim(),
     citations,
     schedulingProposal,

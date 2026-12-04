@@ -35,6 +35,7 @@ describe('ChatApiClient', () => {
       reason: 'PERSONAL_REFLECTION',
       safetyKind: null,
       deferredSafetyTopic: null,
+      safetyConfirmationPending: false,
       message: 'Receive the moment without arrogance. Meditations 8.33',
       citations: [
         {
@@ -68,6 +69,7 @@ describe('ChatApiClient', () => {
       reason: 'PERSONAL_REFLECTION',
       safetyKind: null,
       deferredSafetyTopic: null,
+      safetyConfirmationPending: false,
       message: 'Answer',
       citations: [
         {
@@ -93,6 +95,7 @@ describe('ChatApiClient', () => {
       reason: 'PERSONAL_REFLECTION',
       safetyKind: null,
       deferredSafetyTopic: null,
+      safetyConfirmationPending: false,
       message: 'Answer',
       citations: [
         {
@@ -117,6 +120,7 @@ describe('ChatApiClient', () => {
       reason: 'MEDITATION_SCHEDULING',
       safetyKind: null,
       deferredSafetyTopic: null,
+      safetyConfirmationPending: false,
       message: 'Review the details.',
       citations: [],
       schedulingProposal: {
@@ -147,6 +151,7 @@ describe('ChatApiClient', () => {
         route: 'SAFETY' as const,
         safetyKind: 'VIOLENCE_AMBIGUOUS' as const,
         deferredSafetyTopic,
+        safetyConfirmationPending: true,
       },
     ];
     const promise = client.reply({
@@ -161,6 +166,7 @@ describe('ChatApiClient', () => {
       reason: 'SAFETY_FOLLOW_UP_REQUIRED',
       safetyKind: 'VIOLENCE_AMBIGUOUS',
       deferredSafetyTopic,
+      safetyConfirmationPending: true,
       message: 'Please answer the question directly.',
       citations: [],
       schedulingProposal: null,
@@ -184,6 +190,7 @@ describe('ChatApiClient', () => {
       reason: 'PERSONAL_REFLECTION',
       safetyKind: 'VIOLENCE_AMBIGUOUS',
       deferredSafetyTopic: null,
+      safetyConfirmationPending: false,
       message: 'Answer',
       citations: [],
       schedulingProposal: null,
@@ -206,6 +213,23 @@ describe('ChatApiClient', () => {
         label: 'your concerns about AI and job security',
         message: 'Can we talk about my fear of AI replacing me at work?',
       },
+      safetyConfirmationPending: false,
+      message: 'Answer',
+      citations: [],
+      schedulingProposal: null,
+    });
+
+    await expect(promise).rejects.toThrowError(/invalid response/);
+  });
+
+  it('rejects a pending confirmation outside a violence safety response', async () => {
+    const promise = client.reply({ message: 'No.', history: [], timezone: 'America/New_York' });
+    http.expectOne('/api/chat').flush({
+      route: 'SAFETY',
+      reason: 'SAFETY_FOLLOW_UP_REQUIRED',
+      safetyKind: 'SELF_HARM_AMBIGUOUS',
+      deferredSafetyTopic: null,
+      safetyConfirmationPending: true,
       message: 'Answer',
       citations: [],
       schedulingProposal: null,

@@ -84,6 +84,7 @@ describe('ChatStore', () => {
           reason: 'VIOLENCE_CONCERN',
           safetyKind: 'VIOLENCE_AMBIGUOUS',
           deferredSafetyTopic,
+          safetyConfirmationPending: true,
           message: 'Are you planning to hurt someone right now?',
         }),
       )
@@ -107,6 +108,7 @@ describe('ChatStore', () => {
             route: 'SAFETY',
             safetyKind: 'VIOLENCE_AMBIGUOUS',
             deferredSafetyTopic,
+            safetyConfirmationPending: true,
           }),
         ]),
       }),
@@ -196,6 +198,7 @@ function response(overrides: Partial<ChatApiResponse> = {}): ChatApiResponse {
     reason: 'PERSONAL_REFLECTION',
     safetyKind: null,
     deferredSafetyTopic: null,
+    safetyConfirmationPending: false,
     message: 'A grounded response.',
     citations: [],
     schedulingProposal: null,
