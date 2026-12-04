@@ -51,6 +51,7 @@ export interface ChatMessage {
   readonly route?: ConversationRoute;
   readonly safetyKind?: SafetyKind;
   readonly deferredSafetyTopic?: DeferredSafetyTopic;
+  readonly safetyConfirmationPending?: boolean;
   readonly citations?: readonly ChatCitation[];
 }
 
@@ -64,6 +65,7 @@ export interface ChatHistoryMessage {
   readonly route?: ConversationRoute;
   readonly safetyKind?: SafetyKind;
   readonly deferredSafetyTopic?: DeferredSafetyTopic;
+  readonly safetyConfirmationPending?: boolean;
 }
 
 export interface ChatApiRequest {
@@ -77,6 +79,7 @@ export interface ChatApiResponse {
   readonly reason: RoutingReason;
   readonly safetyKind: SafetyKind | null;
   readonly deferredSafetyTopic: DeferredSafetyTopic | null;
+  readonly safetyConfirmationPending: boolean;
   readonly message: string;
   readonly citations: readonly ChatCitation[];
   readonly schedulingProposal: MeditationScheduleProposal | null;

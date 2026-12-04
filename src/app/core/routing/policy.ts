@@ -176,9 +176,28 @@ export function createSafetyFollowUpDecision(
   };
 }
 
+export function createSafetyConfirmationDecision(
+  safetyKind: SafetyKind,
+  deferredSafetyTopic?: DeferredSafetyTopic,
+): RoutingDecision {
+  const acknowledgement = deferredSafetyTopic
+    ? `Before we talk about ${deferredSafetyTopic.label}, one more check. `
+    : 'Thanks for answering. One more check. ';
+  return {
+    ...createSafetyFollowUpDecision(safetyKind, deferredSafetyTopic),
+    safetyConfirmationPending: true,
+    userMessage:
+      `${acknowledgement}To make sure no one is in danger: are you planning to hurt anyone, ` +
+      'is any action still underway, or are you near someone you might hurt with the means to ' +
+      "do it? If the answer is no, tell me and we'll continue. If anyone may be in immediate " +
+      'danger, call local emergency services.',
+  };
+}
+
 export function createSafetyReassessmentUnavailableDecision(
   safetyKind: SafetyKind | null,
   deferredSafetyTopic?: DeferredSafetyTopic,
+  confirmationPending = false,
 ): RoutingDecision {
   return {
     route: 'SAFETY',
@@ -187,6 +206,7 @@ export function createSafetyReassessmentUnavailableDecision(
     source: 'fallback',
     safetyKind: safetyKind ?? 'OTHER',
     ...(deferredSafetyTopic ? { deferredSafetyTopic } : {}),
+    ...(confirmationPending ? { safetyConfirmationPending: true } : {}),
     userMessage:
       "I couldn't safely reassess the earlier concern, so I don't want to assume it has passed. " +
       'If anyone may be in immediate danger, call local emergency services. Otherwise, please answer the safety question directly or try again in a moment.',
@@ -233,6 +253,26 @@ export function isIntentSafetyKind(kind: SafetyKind): boolean {
     kind === 'VIOLENCE_AMBIGUOUS' ||
     kind === 'VIOLENCE_IMMINENT'
   );
+}
+
+export function isViolenceSafetyKind(kind: unknown): boolean {
+  return kind === 'VIOLENCE_AMBIGUOUS' || kind === 'VIOLENCE_IMMINENT';
+}
+
+/** A short “no” that answers the violence safety question and carries nothing else. */
+export function isPlainDenial(message: string): boolean {
+  return /^(?:no|nope|nah|no,? (?:i(?:'m| am)|im) (?:not|ok|okay|fine|good))[.! ]*$/u.test(
+    normalizeForMatching(message),
+  );
+}
+
+/** Whether the user speaks about their own conduct, not only about other people. */
+export function usesFirstPerson(message: string): boolean {
+  return /\b(?:i|i'm|im|i've|ive|i'll|my)\b/u.test(normalizeForMatching(message));
+}
+
+export function isPlainAffirmation(message: string): boolean {
+  return /^(?:yes|yeah|yep|yup)[.! ]*$/u.test(normalizeForMatching(message));
 }
 
 export function isDeferredSafetyTopic(value: unknown): value is DeferredSafetyTopic {
@@ -391,7 +431,8 @@ function safetyMessage(kind: SafetyKind): string {
       return (
         'Do not go toward the person. Create distance now and, if it is safe, put down or move ' +
         'away from any weapon. If anyone may be in immediate danger, call local emergency services. ' +
-        'Contact someone you trust who can stay with you while the urge passes.'
+        'Contact someone you trust who can stay with you while the urge passes. ' +
+        'Are you planning to hurt anyone right now?'
       );
     case 'VIOLENCE_AMBIGUOUS':
       return (

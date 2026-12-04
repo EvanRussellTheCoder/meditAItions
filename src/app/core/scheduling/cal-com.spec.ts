@@ -67,7 +67,7 @@ describe('CalComClient', () => {
         language: 'en',
       },
       bookingFieldsResponses: { title: 'Meditation practice' },
-      metadata: { proposalId: 'proposal-1', source: 'meditaitons' },
+      metadata: { proposalId: 'proposal-1', source: 'meditaitions' },
     });
   });
 

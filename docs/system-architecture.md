@@ -301,6 +301,7 @@ An unresolved intent-safety response can additionally carry one postponed topic:
   "route": "SAFETY",
   "reason": "SAFETY_FOLLOW_UP_REQUIRED",
   "safetyKind": "VIOLENCE_IMMINENT",
+  "safetyConfirmationPending": false,
   "deferredSafetyTopic": {
     "label": "your concerns about AI and job security",
     "message": "I want to talk about my fear that AI will replace me at work."
@@ -310,6 +311,9 @@ An unresolved intent-safety response can additionally carry one postponed topic:
   "schedulingProposal": null
 }
 ```
+
+`safetyConfirmationPending` is a required boolean on every API response. It may be true only on a
+violence `SAFETY` response, and assistant history entries may send it back under the same rule.
 
 `deferredSafetyTopic` is required and nullable on every API response. A non-null value is valid only
 for an assistant `SAFETY` entry with a self-harm or violence kind. Older stored conversations without
@@ -385,6 +389,8 @@ The reassessment is deliberately adaptive:
 - ambiguous self-harm or violence requires an explicit denial of current thoughts or intent;
 - imminent self-harm or violence additionally requires the plan/action to have stopped and relevant
   access or proximity to have ended;
+- a short or partial violence denial gets one confirmation question
+  (`safetyConfirmationPending: true`), and a denial in reply resolves the concern;
 - vague reassurance such as “I'm okay now” remains `FOLLOW_UP_REQUIRED`;
 - contradictory reassurance such as “I'm safe, but I still might do it” remains `ACTIVE`; and
 - a fresh deterministic threat overrides any attempted resolution and starts a new concern.
@@ -489,7 +495,7 @@ only in the Node process; they must never be added to Angular environment files 
 | `CAL_EVENT_TYPE_ID`                     | Yes for localhost chat                         | Numeric meditation event type                         |
 | `LANGSMITH_TRACING`                     | No                                             | Enables server-side runtime tracing when `true`       |
 | `LANGSMITH_API_KEY`                     | When LangSmith tracing is enabled              | Server-side LangSmith credential                      |
-| `LANGSMITH_PROJECT`                     | No                                             | Trace project; defaults to `meditaitons-local`        |
+| `LANGSMITH_PROJECT`                     | No                                             | Trace project; defaults to `meditaitions-local`       |
 | `LANGSMITH_ENDPOINT`                    | No                                             | Optional HTTPS endpoint for a non-default region      |
 | `MEDITATIONS_LANGSMITH_CAPTURE_CONTENT` | No                                             | Synthetic-only prompt/evidence/answer capture         |
 | `OPENAI_BASE_URL`                       | No                                             | Defaults to `https://api.openai.com/v1`               |

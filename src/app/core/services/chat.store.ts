@@ -43,13 +43,19 @@ export class ChatStore {
 
     const history = this._messages()
       .slice(-MAX_API_HISTORY_MESSAGES)
-      .map(({ author, content: messageContent, route, safetyKind, deferredSafetyTopic }) => ({
-        author,
-        content: messageContent,
-        ...(author === 'marcus' && route ? { route } : {}),
-        ...(author === 'marcus' && safetyKind ? { safetyKind } : {}),
-        ...(author === 'marcus' && deferredSafetyTopic ? { deferredSafetyTopic } : {}),
-      }));
+      .map((message) => {
+        const { author, content: messageContent, route, safetyKind, deferredSafetyTopic } = message;
+        return {
+          author,
+          content: messageContent,
+          ...(author === 'marcus' && route ? { route } : {}),
+          ...(author === 'marcus' && safetyKind ? { safetyKind } : {}),
+          ...(author === 'marcus' && deferredSafetyTopic ? { deferredSafetyTopic } : {}),
+          ...(author === 'marcus' && message.safetyConfirmationPending
+            ? { safetyConfirmationPending: true }
+            : {}),
+        };
+      });
     const requestId = ++this.activeRequest;
     this.pendingSchedule.set(null);
     this.schedulingError.set(null);
@@ -118,6 +124,7 @@ export class ChatStore {
           response.safetyKind ?? undefined,
           response.deferredSafetyTopic ?? undefined,
           response.citations,
+          response.safetyConfirmationPending,
         ),
       ]);
       this.pendingSchedule.set(response.schedulingProposal);
@@ -164,6 +171,7 @@ export class ChatStore {
     safetyKind?: ChatMessage['safetyKind'],
     deferredSafetyTopic?: ChatMessage['deferredSafetyTopic'],
     citations?: ChatMessage['citations'],
+    safetyConfirmationPending?: boolean,
   ): ChatMessage {
     return {
       id: `${createdAt.getTime()}-${this.messageSequence++}`,
@@ -175,6 +183,7 @@ export class ChatStore {
       ...(safetyKind ? { safetyKind } : {}),
       ...(deferredSafetyTopic ? { deferredSafetyTopic } : {}),
       ...(citations?.length ? { citations } : {}),
+      ...(safetyConfirmationPending ? { safetyConfirmationPending } : {}),
     };
   }
 

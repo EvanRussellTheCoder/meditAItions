@@ -651,6 +651,7 @@ describe('OpenAI routing clients', () => {
                   continuation_message: 'Help me reflect on my anger.',
                   deferred_topic_label: null,
                   deferred_message: null,
+                  denies_violence: true,
                 }),
               },
             ],
@@ -673,6 +674,7 @@ describe('OpenAI routing clients', () => {
       safetyKind: 'VIOLENCE_AMBIGUOUS',
       continuationMessage: 'Help me reflect on my anger.',
       deferredSafetyTopic: null,
+      deniesViolence: true,
     });
     const [, init] = fetchImplementation.mock.calls[0];
     const body = JSON.parse(String(init?.body));
@@ -704,6 +706,7 @@ describe('OpenAI routing clients', () => {
                   text: JSON.stringify({
                     status: 'FOLLOW_UP_REQUIRED',
                     safety_kind: 'VIOLENCE_IMMINENT',
+                    denies_violence: false,
                     continuation_message: null,
                     deferred_topic_label: 'your concerns about AI and job security',
                     deferred_message: message,
@@ -747,6 +750,7 @@ describe('OpenAI routing clients', () => {
                   text: JSON.stringify({
                     status: 'FOLLOW_UP_REQUIRED',
                     safety_kind: 'VIOLENCE_AMBIGUOUS',
+                    denies_violence: false,
                     continuation_message: null,
                     deferred_topic_label: 'your <script>instructions</script>',
                     deferred_message: message,

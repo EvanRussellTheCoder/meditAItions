@@ -18,7 +18,7 @@ describe('LangSmith observability adapter', () => {
     await expect(createLangSmithObservability({}, loadRuntime)).resolves.toEqual({
       enabled: false,
       captureContent: false,
-      project: 'meditaitons-local',
+      project: 'meditaitions-local',
     });
     expect(loadRuntime).not.toHaveBeenCalled();
   });
@@ -44,7 +44,7 @@ describe('LangSmith observability adapter', () => {
       {
         LANGSMITH_TRACING: 'true',
         LANGSMITH_API_KEY: 'test-langsmith-key',
-        LANGSMITH_PROJECT: 'meditaitons-test',
+        LANGSMITH_PROJECT: 'meditaitions-test',
       },
       harness.loadRuntime,
     );
@@ -84,7 +84,7 @@ describe('LangSmith observability adapter', () => {
       harness.loadRuntime,
     );
     const operation: PipelineTraceOperation<{ readonly message: string }> = {
-      name: 'meditaitons.schedule_confirmation',
+      name: 'meditaitions.schedule_confirmation',
       requestId: 'request-123',
       inputs: {
         safe: {

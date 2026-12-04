@@ -6,7 +6,7 @@
   },
   "newProjectRoot": "projects",
   "projects": {
-    "meditaitons": {
+    "meditaitions": {
       "projectType": "application",
       "schematics": {
         "@schematics/angular:component": {
@@ -62,10 +62,10 @@
           },
           "configurations": {
             "production": {
-              "buildTarget": "meditaitons:build:production"
+              "buildTarget": "meditaitions:build:production"
             },
             "development": {
-              "buildTarget": "meditaitons:build:development"
+              "buildTarget": "meditaitions:build:development"
             }
           },
           "defaultConfiguration": "development"

@@ -1,0 +1,3 @@
+An accessibility problem I found
+
+The Library search field removes its outline at library.scss:57, and I found no replacement focus style in that file. Keyboard users probably can't see when the field is focused. I haven't checked this in a browser or changed any code. A :focus-within border on .search-field should fix it, and it would make a small first feature spec for testing your agent workflow.

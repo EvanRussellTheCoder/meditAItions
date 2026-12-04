@@ -55,7 +55,7 @@ describe('pipeline observability', () => {
     await expect(
       observeTrace(
         {
-          name: 'meditaitons.chat',
+          name: 'meditaitions.chat',
           requestId: 'request-123',
           inputs: { safe: { historyMessages: 0 } },
         },
@@ -64,7 +64,7 @@ describe('pipeline observability', () => {
     ).resolves.toBe('IN_SCOPE');
 
     expect(tracedOperations).toEqual([
-      { name: 'meditaitons.chat', requestId: 'request-123' },
+      { name: 'meditaitions.chat', requestId: 'request-123' },
       { name: 'selector', requestId: 'request-123' },
     ]);
   });
@@ -73,7 +73,7 @@ describe('pipeline observability', () => {
     const work = vi.fn(async () => 'unchanged');
 
     await expect(
-      observeTrace({ name: 'meditaitons.chat', requestId: 'request-123' }, work),
+      observeTrace({ name: 'meditaitions.chat', requestId: 'request-123' }, work),
     ).resolves.toBe('unchanged');
     expect(work).toHaveBeenCalledOnce();
   });

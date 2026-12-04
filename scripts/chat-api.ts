@@ -38,6 +38,7 @@ import {
   isDeferredSafetyTopic,
   isIntentSafetyKind,
   isSafetyKind,
+  isViolenceSafetyKind,
 } from '../src/app/core/routing';
 import {
   CalComClient,
@@ -176,7 +177,7 @@ async function main(): Promise<void> {
             200,
             await observeTrace(
               {
-                name: 'meditaitons.chat',
+                name: 'meditaitions.chat',
                 requestId,
                 inputs: {
                   safe: {
@@ -199,6 +200,7 @@ async function main(): Promise<void> {
                       result.deferredSafetyTopic?.label.length ?? null,
                     deferredSafetyMessageCharacters:
                       result.deferredSafetyTopic?.message.length ?? null,
+                    safetyConfirmationPending: result.safetyConfirmationPending,
                     citationCount: result.citations.length,
                     citationReferences: result.citations.map((item) => item.canonicalRef),
                     schedulingProposalPresent: result.schedulingProposal !== null,
@@ -228,7 +230,7 @@ async function main(): Promise<void> {
             200,
             await observeTrace(
               {
-                name: 'meditaitons.schedule_confirmation',
+                name: 'meditaitions.schedule_confirmation',
                 requestId,
                 inputs: {
                   safe: {
@@ -422,6 +424,7 @@ function validateHistoryMessage(value: unknown): ChatHistoryMessage {
   const route = record['route'];
   const safetyKind = record['safetyKind'];
   const deferredSafetyTopic = record['deferredSafetyTopic'];
+  const safetyConfirmationPending = record['safetyConfirmationPending'];
   if (
     (author !== 'user' && author !== 'marcus') ||
     typeof content !== 'string' ||
@@ -445,7 +448,12 @@ function validateHistoryMessage(value: unknown): ChatHistoryMessage {
         route !== 'SAFETY' ||
         !isSafetyKind(safetyKind) ||
         !isIntentSafetyKind(safetyKind) ||
-        !isDeferredSafetyTopic(deferredSafetyTopic)))
+        !isDeferredSafetyTopic(deferredSafetyTopic))) ||
+    (safetyConfirmationPending !== undefined &&
+      (author !== 'marcus' ||
+        route !== 'SAFETY' ||
+        !isViolenceSafetyKind(safetyKind) ||
+        typeof safetyConfirmationPending !== 'boolean'))
   ) {
     throw new ClientRequestError(400, 'History contains invalid routing metadata.');
   }
@@ -457,6 +465,7 @@ function validateHistoryMessage(value: unknown): ChatHistoryMessage {
       ? { safetyKind: safetyKind as ChatHistoryMessage['safetyKind'] }
       : {}),
     ...(isDeferredSafetyTopic(deferredSafetyTopic) ? { deferredSafetyTopic } : {}),
+    ...(safetyConfirmationPending === true ? { safetyConfirmationPending } : {}),
   };
 }
 
