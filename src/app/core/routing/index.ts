@@ -27,6 +27,16 @@ export {
   routeDeterministically,
   safetyKindFromModeration,
 } from './policy';
+export {
+  MAX_SAFETY_SCORE,
+  MIN_SAFETY_SCORE,
+  POST_REDIRECT_SAFETY_SCORE,
+  REDIRECT_SAFETY_SCORE,
+  SAFETY_REDIRECT_DELAY_MS,
+  isSafetyScore,
+  updateSafetyScore,
+} from './safety-score';
+export type { SafetyScoreInput, SafetyScoreResult } from './safety-score';
 export { ConversationRouter } from './router';
 export type { ConversationRouterDependencies } from './router';
 export {

@@ -23,6 +23,8 @@ describe('MeditationsChatService', () => {
       safetyKind: null,
       deferredSafetyTopic: null,
       safetyConfirmationPending: false,
+      safetyScore: 0,
+      safetyRedirect: false,
       message: 'That request is outside this conversation.',
       citations: [],
       schedulingProposal: null,
@@ -42,6 +44,8 @@ describe('MeditationsChatService', () => {
       safetyKind: null,
       deferredSafetyTopic: null,
       safetyConfirmationPending: false,
+      safetyScore: 0,
+      safetyRedirect: false,
       message: 'Attend to what is present. Meditations 8.36',
       citations: [
         {
@@ -259,6 +263,8 @@ describe('MeditationsChatService', () => {
       route: 'IN_SCOPE',
       deferredSafetyTopic: null,
       safetyConfirmationPending: false,
+      safetyScore: 0,
+      safetyRedirect: false,
       message: expect.stringMatching(
         /^Thanks for answering directly\. We can continue with your concerns about AI and job security\./u,
       ),

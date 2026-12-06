@@ -11,7 +11,7 @@
       <span></span>
     </div>
     <app-journal-guide
-      [examplesDisabled]="chat.isResponding() || chat.isScheduling()"
+      [examplesDisabled]="chat.isResponding() || chat.isScheduling() || chat.safetyBlocked()"
       [draftLength]="composer.draft().length"
       (exampleSelected)="composer.insertExample($event)"
     />
@@ -44,7 +44,7 @@
   <div class="composer-wrap">
     <app-chat-composer
       #composer
-      [disabled]="chat.isResponding() || chat.isScheduling()"
+      [disabled]="chat.isResponding() || chat.isScheduling() || chat.safetyBlocked()"
       (submitted)="chat.send($event)"
     />
     <p class="disclaimer">A reflective companion, not a substitute for professional care.</p>

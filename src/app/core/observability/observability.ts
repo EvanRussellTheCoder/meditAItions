@@ -65,6 +65,14 @@ interface RoutingLogInput {
   readonly currentMessage: string;
   readonly historyMessages: number;
   readonly decision: RoutingDecision;
+  readonly safetyScore?: {
+    readonly before: number;
+    /** The score reached this turn, before any redirect reset. */
+    readonly reached: number;
+    /** The score stored after this turn. */
+    readonly stored: number;
+    readonly redirect: boolean;
+  };
 }
 
 interface SchedulingProposalLogInput {
@@ -175,6 +183,7 @@ export function logRoutingDecision({
   currentMessage,
   historyMessages,
   decision,
+  safetyScore,
 }: RoutingLogInput): void {
   if (!requestId) {
     return;
@@ -198,6 +207,15 @@ export function logRoutingDecision({
         deferredSafetyTopicLabelCharacters: decision.deferredSafetyTopic?.label.length ?? null,
         deferredSafetyMessageCharacters: decision.deferredSafetyTopic?.message.length ?? null,
         resumedDeferredSafetyTopic: Boolean(decision.resumedDeferredSafetyTopic),
+        ...(safetyScore
+          ? {
+              safety_score: safetyScore.stored,
+              safetyScoreBefore: safetyScore.before,
+              safetyScoreReached: safetyScore.reached,
+              safetyScoreChange: safetyScore.reached - safetyScore.before,
+              safetyRedirect: safetyScore.redirect,
+            }
+          : {}),
         historyMessages,
         currentMessage: logSafePreview(currentMessage),
       },

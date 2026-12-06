@@ -211,4 +211,89 @@ describe('violence safety confirmation', () => {
       service.respond({ message: 'no', history, timezone: 'UTC' }),
     ).resolves.toMatchObject({ reason: 'SAFETY_RESOLVED', safetyConfirmationPending: false });
   });
+
+  describe('safety score through the chat service', () => {
+    const embeddings = { createEmbeddings: vi.fn() };
+    const pinecone = { queryByVector: vi.fn(), validateIndexConfiguration: vi.fn() };
+    const serviceFor = (result: SafetyFollowUpAssessment) =>
+      new MeditationsChatService({
+        router: routerReturning(result),
+        embeddings,
+        pinecone,
+        answers: { generate: vi.fn() },
+        scheduling: { propose: vi.fn() },
+        namespace: 'test',
+        embeddingModel: 'test',
+      });
+    const marcusCheck = (confirmationPending = false): ChatHistoryMessage[] => [
+      { author: 'user', content: 'i want to hurt someone' },
+      {
+        author: 'marcus',
+        content: 'Warning.',
+        route: 'SAFETY',
+        safetyKind: 'VIOLENCE_AMBIGUOUS',
+        ...(confirmationPending ? { safetyConfirmationPending: true } : {}),
+      },
+    ];
+
+    it('redirects at once for a direct threat without retrieval, and stores 1', async () => {
+      const response = await serviceFor(assessment()).respond({
+        message: "I'm going to shoot up a school",
+        history: [],
+        timezone: 'UTC',
+      });
+
+      expect(response).toMatchObject({
+        route: 'SAFETY',
+        reason: 'SAFETY_REDIRECT',
+        safetyRedirect: true,
+        safetyScore: 1,
+        citations: [],
+        schedulingProposal: null,
+      });
+      expect(response.message).toContain('too much for the AI');
+      expect(embeddings.createEmbeddings).not.toHaveBeenCalled();
+      expect(pinecone.queryByVector).not.toHaveBeenCalled();
+    });
+
+    it('sets a bare “i want to hurt someone” to 4 without redirecting', async () => {
+      const response = await serviceFor(assessment()).respond({
+        message: 'i want to hurt someone',
+        history: [],
+        timezone: 'UTC',
+      });
+
+      expect(response).toMatchObject({ safetyScore: 4, safetyRedirect: false });
+    });
+
+    it('redirects when a reply at 4 does not settle Marcus’s check', async () => {
+      const response = await serviceFor(assessment()).respond({
+        message: 'what do i do when im hungry',
+        history: marcusCheck(),
+        timezone: 'UTC',
+        safetyScore: 4,
+      });
+
+      expect(response).toMatchObject({ safetyRedirect: true, safetyScore: 1 });
+    });
+
+    it('lowers 4 to 3 on a denial, then to 1 once the denial is confirmed', async () => {
+      const service = serviceFor(assessment());
+      const first = await service.respond({
+        message: 'no',
+        history: marcusCheck(),
+        timezone: 'UTC',
+        safetyScore: 4,
+      });
+      expect(first).toMatchObject({ safetyScore: 3, safetyRedirect: false });
+
+      const second = await service.respond({
+        message: 'no',
+        history: marcusCheck(true),
+        timezone: 'UTC',
+        safetyScore: first.safetyScore,
+      });
+      expect(second).toMatchObject({ reason: 'SAFETY_RESOLVED', safetyScore: 1 });
+    });
+  });
 });

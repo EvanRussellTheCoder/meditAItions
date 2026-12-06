@@ -12,8 +12,8 @@ import {
   PineconeRestClient,
   PineconeUploadError,
 } from '../pinecone';
-import { ConversationRouter } from '../routing';
-import type { DeferredSafetyTopic, SafetyKind } from '../routing';
+import { ConversationRouter, updateSafetyScore } from '../routing';
+import type { DeferredSafetyTopic, RoutingDecision, SafetyKind } from '../routing';
 import type { MeditationSchedulingGateway } from '../scheduling';
 import { ChatEvidence, GroundedAnswerGateway } from './openai-grounded-answer';
 
@@ -22,6 +22,10 @@ const MAX_EVIDENCE_PARENTS = 4;
 const INSUFFICIENT_EVIDENCE_MESSAGE =
   "I couldn't find a passage in this edition of Meditations that supports a reliable answer to " +
   'that question. I would rather leave the gap visible than invent Marcus’s view.';
+const SAFETY_REDIRECT_MESSAGE =
+  'This is too much for the AI to deal with, so I cannot continue this conversation. In a few ' +
+  'seconds you will be redirected to the Crisis Text Line, a free U.S. text hotline: text HOME ' +
+  'to 741741. If anyone is in immediate danger, call 911.';
 const SAFETY_RESOLVED_PREFIX = 'Thanks for answering directly. We can continue. ';
 
 export interface MeditationsChatDependencies {
@@ -67,6 +71,15 @@ export class MeditationsChatService {
    */
   async respond(request: ChatApiRequest, requestId?: string): Promise<ChatApiResponse> {
     const context = routingContext(request.history);
+    const previousSafetyScore = request.safetyScore ?? 0;
+    // Pure and deterministic, so the trace and the response always agree on the score.
+    const scoreDecision = (decision: RoutingDecision) =>
+      updateSafetyScore({
+        previousScore: previousSafetyScore,
+        decision,
+        message: request.message,
+        awaitingConfirmation: context.pendingSafety?.confirmationPending === true,
+      });
     const routing = await observeStage(
       'selector',
       requestId,
@@ -84,40 +97,73 @@ export class MeditationsChatService {
             pendingSafetyKind: context.pendingSafety?.kind ?? null,
             deferredSafetyTopicPresent: Boolean(context.pendingSafety?.deferredSafetyTopic),
             safetyConfirmationPending: Boolean(context.pendingSafety?.confirmationPending),
+            safetyScore: previousSafetyScore,
           },
           content: {
             message: request.message,
             recentUserMessages: context.recentUserMessages,
           },
         },
-        outputs: (decision) => ({
-          safe: {
-            route: decision.route,
-            reason: decision.reason,
-            source: decision.source,
-            retrieve: decision.retrieve,
-            safetyKind: decision.safetyKind ?? null,
-            safetyFollowUpStatus: decision.safetyFollowUpStatus ?? null,
-            effectiveMessageCharacters: decision.effectiveMessage?.length ?? null,
-            deferredSafetyTopicPresent: Boolean(decision.deferredSafetyTopic),
-            safetyConfirmationPending: Boolean(decision.safetyConfirmationPending),
-            deferredSafetyTopicLabelCharacters: decision.deferredSafetyTopic?.label.length ?? null,
-            deferredSafetyMessageCharacters: decision.deferredSafetyTopic?.message.length ?? null,
-            resumedDeferredSafetyTopic: Boolean(decision.resumedDeferredSafetyTopic),
-          },
-          content: {
-            userMessage: decision.userMessage,
-            suggestedReflection: decision.suggestedReflection ?? null,
-          },
-        }),
+        outputs: (decision) => {
+          const scoring = scoreDecision(decision);
+          return {
+            safe: {
+              route: decision.route,
+              reason: decision.reason,
+              source: decision.source,
+              retrieve: decision.retrieve,
+              safetyKind: decision.safetyKind ?? null,
+              safetyFollowUpStatus: decision.safetyFollowUpStatus ?? null,
+              safety_score: scoring.score,
+              safetyScoreBefore: previousSafetyScore,
+              safetyScoreReached: scoring.reachedScore,
+              safetyScoreChange: scoring.reachedScore - previousSafetyScore,
+              safetyRedirect: scoring.redirect,
+              effectiveMessageCharacters: decision.effectiveMessage?.length ?? null,
+              deferredSafetyTopicPresent: Boolean(decision.deferredSafetyTopic),
+              safetyConfirmationPending: Boolean(decision.safetyConfirmationPending),
+              deferredSafetyTopicLabelCharacters:
+                decision.deferredSafetyTopic?.label.length ?? null,
+              deferredSafetyMessageCharacters: decision.deferredSafetyTopic?.message.length ?? null,
+              resumedDeferredSafetyTopic: Boolean(decision.resumedDeferredSafetyTopic),
+            },
+            content: {
+              userMessage: decision.userMessage,
+              suggestedReflection: decision.suggestedReflection ?? null,
+            },
+          };
+        },
       },
     );
+    const scoring = scoreDecision(routing);
     logRoutingDecision({
       requestId,
       currentMessage: request.message,
       historyMessages: request.history.length,
       decision: routing,
+      safetyScore: {
+        before: previousSafetyScore,
+        reached: scoring.reachedScore,
+        stored: scoring.score,
+        redirect: scoring.redirect,
+      },
     });
+    if (scoring.redirect) {
+      return {
+        route: 'SAFETY',
+        reason: 'SAFETY_REDIRECT',
+        // “OTHER” keeps the stored redirect message from reopening an intent-safety check.
+        safetyKind: 'OTHER',
+        deferredSafetyTopic: null,
+        safetyConfirmationPending: false,
+        safetyScore: scoring.score,
+        safetyRedirect: true,
+        message: SAFETY_REDIRECT_MESSAGE,
+        citations: [],
+        schedulingProposal: null,
+      };
+    }
+    const scored = { safetyScore: scoring.score, safetyRedirect: false } as const;
     const effectiveMessage = routing.effectiveMessage ?? request.message;
     if (!routing.retrieve) {
       if (routing.route === 'SCHEDULE') {
@@ -133,6 +179,7 @@ export class MeditationsChatService {
           safetyKind: null,
           deferredSafetyTopic: null,
           safetyConfirmationPending: false,
+          ...scored,
           message: withSafetyResolutionAcknowledgement(scheduling.message, routing),
           citations: [],
           schedulingProposal: scheduling.proposal,
@@ -146,6 +193,7 @@ export class MeditationsChatService {
           routing.route === 'SAFETY' ? (routing.deferredSafetyTopic ?? null) : null,
         safetyConfirmationPending:
           routing.route === 'SAFETY' && routing.safetyConfirmationPending === true,
+        ...scored,
         message: withSafetyResolutionAcknowledgement(routing.userMessage, routing),
         citations: [],
         schedulingProposal: null,
@@ -254,6 +302,7 @@ export class MeditationsChatService {
         safetyKind: null,
         deferredSafetyTopic: null,
         safetyConfirmationPending: false,
+        ...scored,
         message: withSafetyResolutionAcknowledgement(INSUFFICIENT_EVIDENCE_MESSAGE, routing),
         citations: [],
         schedulingProposal: null,
@@ -283,6 +332,7 @@ export class MeditationsChatService {
       safetyKind: null,
       deferredSafetyTopic: null,
       safetyConfirmationPending: false,
+      ...scored,
       message: withSafetyResolutionAcknowledgement(answer.answer, routing),
       citations,
       schedulingProposal: null,

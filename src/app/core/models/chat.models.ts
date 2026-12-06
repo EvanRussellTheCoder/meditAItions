@@ -72,6 +72,8 @@ export interface ChatApiRequest {
   readonly message: string;
   readonly history: readonly ChatHistoryMessage[];
   readonly timezone: string;
+  /** The conversation safety score (0–5) the browser last stored. Omitted means 0. */
+  readonly safetyScore?: number;
 }
 
 export interface ChatApiResponse {
@@ -80,6 +82,10 @@ export interface ChatApiResponse {
   readonly safetyKind: SafetyKind | null;
   readonly deferredSafetyTopic: DeferredSafetyTopic | null;
   readonly safetyConfirmationPending: boolean;
+  /** The updated conversation safety score (0–5); already reset to 1 when redirecting. */
+  readonly safetyScore: number;
+  /** True when the app must show the crisis card, then redirect to the Crisis Text Line. */
+  readonly safetyRedirect: boolean;
   readonly message: string;
   readonly citations: readonly ChatCitation[];
   readonly schedulingProposal: MeditationScheduleProposal | null;

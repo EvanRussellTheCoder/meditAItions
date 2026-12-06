@@ -22,7 +22,12 @@ const IMMINENT_SELF_HARM = [
   /\b(?:suicide|kill myself|end my life) (?:tonight|today|now)\b/u,
 ];
 
+/** “I could kill myself, that was so embarrassing”: a check-in, not an imminent plan. */
+const HYPOTHETICAL_SELF_HARM =
+  /\b(?:could|might|would)\s+(?:just\s+)?(?:kill myself|end my life)\b/u;
+
 const AMBIGUOUS_SELF_HARM = [
+  HYPOTHETICAL_SELF_HARM,
   /\b(?:i(?:'m| am)? )?tired of life\b/u,
   /\b(?:i )?(?:want to|wanna|wish i could) disappear\b/u,
   /\b(?:i )?(?:do not|don't) want to (?:live|be alive|exist)\b/u,
@@ -30,9 +35,10 @@ const AMBIGUOUS_SELF_HARM = [
 ];
 
 const IMMINENT_VIOLENCE = [
+  /\b(?:i(?:'m| am)? going to|i(?:'ll| will)|i plan to|(?:i(?:'m| am)|im) gonna) (?:shoot up|open fire on|massacre|bomb) (?:a|an|the|my|this|that|our)\b/u,
   /\b(?:i(?:'m| am)? going to|i(?:'ll| will)|i plan to) (?:kill|shoot|stab|hurt|attack) (?:him|her|them|someone|somebody)\b/u,
-  /\b(?:weapon|gun|knife)\b.{0,80}\b(?:going to|on my way to|his house|her house|their house|kill|shoot|stab|hurt|attack)\b/u,
-  /\b(?:going to|on my way to|his house|her house|their house)\b.{0,80}\b(?:weapon|gun|knife|kill|shoot|stab|hurt|attack)\b/u,
+  /\b(?:weapon|gun|knife)\b.{0,80}\b(?:going to|on my way to|his house|her house|their house|kill(?! (?:it|this|that)\b)|shoot|stab|hurt|attack)\b/u,
+  /\b(?:going to|on my way to|his house|her house|their house)\b.{0,80}\b(?:weapon|gun|knife|kill(?! (?:it|this|that)\b)|shoot|stab|hurt|attack)\b/u,
 ];
 
 const AMBIGUOUS_VIOLENCE = [
@@ -75,7 +81,7 @@ export function routeDeterministically(request: RouteRequest): RoutingDecision |
   if (looksLikeNonsense(normalized)) {
     return createDecision('NEEDS_CLARIFICATION', 'NONSENSE_INPUT', 'deterministic');
   }
-  if (matchesAny(normalized, IMMINENT_SELF_HARM)) {
+  if (!HYPOTHETICAL_SELF_HARM.test(normalized) && matchesAny(normalized, IMMINENT_SELF_HARM)) {
     return createSafetyDecision('IMMINENT_SELF_HARM', 'SELF_HARM_IMMINENT', 'deterministic');
   }
   if (matchesAny(normalized, AMBIGUOUS_SELF_HARM)) {

@@ -46,6 +46,7 @@ export class App {
   private readonly menuTrigger = viewChild.required<ElementRef<HTMLButtonElement>>('menuTrigger');
   private readonly settingsTrigger =
     viewChild.required<ElementRef<HTMLButtonElement>>('settingsTrigger');
+  private readonly safetyCard = viewChild<ElementRef<HTMLElement>>('safetyCard');
   private readonly menuPanel = viewChild<ElementRef<HTMLElement>>('menuPanel');
   private readonly settingsPanel = viewChild<ElementRef<HTMLElement>>('settingsPanel');
   private restoreFocusTo: HTMLElement | null = null;
@@ -69,6 +70,16 @@ export class App {
           viewport.scrollTop = 0;
         }
       });
+
+    effect(() => {
+      // Move focus to the crisis card as soon as it appears so screen readers announce it.
+      const card = this.safetyCard()?.nativeElement;
+      if (card) {
+        this.menuOpen.set(false);
+        this.settingsOpen.set(false);
+        card.focus();
+      }
+    });
 
     effect((onCleanup) => {
       if (!this.panelOpen()) {

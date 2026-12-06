@@ -10,6 +10,7 @@ import {
   MeditationScheduleProposal,
 } from '../models/chat.models';
 import { CONVERSATION_ROUTES, ROUTING_REASONS, SAFETY_KINDS } from '../routing/types';
+import { isSafetyScore } from '../routing/safety-score';
 import {
   isDeferredSafetyTopic,
   isIntentSafetyKind,
@@ -52,6 +53,8 @@ function validateResponse(value: unknown): ChatApiResponse {
   const safetyKind = value['safetyKind'];
   const deferredSafetyTopic = value['deferredSafetyTopic'];
   const safetyConfirmationPending = value['safetyConfirmationPending'];
+  const safetyScore = value['safetyScore'];
+  const safetyRedirect = value['safetyRedirect'];
   const message = value['message'];
   const citationsValue = value['citations'];
   const schedulingProposalValue = value['schedulingProposal'];
@@ -93,6 +96,13 @@ function validateResponse(value: unknown): ChatApiResponse {
   ) {
     throw invalidResponse();
   }
+  if (
+    !isSafetyScore(safetyScore) ||
+    typeof safetyRedirect !== 'boolean' ||
+    (safetyRedirect && (route !== 'SAFETY' || safetyConfirmationPending))
+  ) {
+    throw invalidResponse();
+  }
   if (route !== 'SCHEDULE' && schedulingProposal !== null) {
     throw invalidResponse();
   }
@@ -102,6 +112,8 @@ function validateResponse(value: unknown): ChatApiResponse {
     safetyKind: safetyKind as ChatApiResponse['safetyKind'],
     deferredSafetyTopic: deferredSafetyTopic as ChatApiResponse['deferredSafetyTopic'],
     safetyConfirmationPending,
+    safetyScore,
+    safetyRedirect,
     message: message.trim(),
     citations,
     schedulingProposal,

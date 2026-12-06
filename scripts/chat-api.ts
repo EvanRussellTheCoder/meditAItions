@@ -38,6 +38,7 @@ import {
   isDeferredSafetyTopic,
   isIntentSafetyKind,
   isSafetyKind,
+  isSafetyScore,
   isViolenceSafetyKind,
 } from '../src/app/core/routing';
 import {
@@ -183,6 +184,7 @@ async function main(): Promise<void> {
                   safe: {
                     timezone: chatRequest.timezone,
                     historyMessages: chatRequest.history.length,
+                    safetyScore: chatRequest.safetyScore ?? 0,
                     messageCharacters: chatRequest.message.length,
                   },
                   content: {
@@ -201,6 +203,8 @@ async function main(): Promise<void> {
                     deferredSafetyMessageCharacters:
                       result.deferredSafetyTopic?.message.length ?? null,
                     safetyConfirmationPending: result.safetyConfirmationPending,
+                    safetyScore: result.safetyScore,
+                    safetyRedirect: result.safetyRedirect,
                     citationCount: result.citations.length,
                     citationReferences: result.citations.map((item) => item.canonicalRef),
                     schedulingProposalPresent: result.schedulingProposal !== null,
@@ -372,10 +376,15 @@ function validateChatRequest(value: unknown): ChatApiRequest {
       `history must contain at most ${MAX_HISTORY_MESSAGES} messages.`,
     );
   }
+  const safetyScore = record['safetyScore'];
+  if (safetyScore !== undefined && !isSafetyScore(safetyScore)) {
+    throw new ClientRequestError(400, 'safetyScore must be a whole number from 0 to 5.');
+  }
   return {
     message: message.trim(),
     history: history.map(validateHistoryMessage),
     timezone: validateTimezone(record['timezone']),
+    ...(safetyScore !== undefined ? { safetyScore } : {}),
   };
 }
 

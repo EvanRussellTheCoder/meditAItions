@@ -1,17 +1,24 @@
 import { TestBed } from '@angular/core/testing';
 import { ChatApiResponse } from '../models/chat.models';
 import { ChatApiClient } from './chat-api.client';
-import { ChatStore } from './chat.store';
+import { CRISIS_REDIRECT, CRISIS_TEXT_LINE_URL, ChatStore } from './chat.store';
 
 describe('ChatStore', () => {
   let store: ChatStore;
   let api: { reply: ReturnType<typeof vi.fn>; schedule: ReturnType<typeof vi.fn> };
 
+  let redirect: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
+    redirect = vi.fn();
     api = { reply: vi.fn(), schedule: vi.fn() };
     TestBed.configureTestingModule({
-      providers: [{ provide: ChatApiClient, useValue: api }],
+      providers: [
+        { provide: ChatApiClient, useValue: api },
+        { provide: CRISIS_REDIRECT, useValue: redirect },
+      ],
     });
     store = TestBed.inject(ChatStore);
   });
@@ -185,6 +192,139 @@ describe('ChatStore', () => {
     expect(store.messages().at(-1)).toMatchObject({ route: 'SCHEDULE' });
   });
 
+  describe('safety score and crisis redirect', () => {
+    const redirectResponse = () =>
+      response({
+        route: 'SAFETY',
+        reason: 'SAFETY_REDIRECT',
+        safetyKind: 'OTHER',
+        safetyScore: 1,
+        safetyRedirect: true,
+        message: 'This is too much for the AI to deal with.',
+      });
+
+    afterEach(() => vi.useRealTimers());
+
+    it('stores the score from each reply and sends it with the next request', async () => {
+      api.reply.mockResolvedValue(response({ safetyScore: 4 }));
+      store.send('first');
+      await vi.waitFor(() => expect(store.isResponding()).toBe(false));
+      expect(store.safetyScore()).toBe(4);
+      expect(api.reply).toHaveBeenLastCalledWith(expect.objectContaining({ safetyScore: 0 }));
+
+      store.send('second');
+      expect(api.reply).toHaveBeenLastCalledWith(expect.objectContaining({ safetyScore: 4 }));
+    });
+
+    it('restores the score after a refresh', async () => {
+      api.reply.mockResolvedValue(response({ safetyScore: 3 }));
+      store.send('first');
+      await vi.waitFor(() => expect(store.isResponding()).toBe(false));
+      TestBed.tick();
+
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          { provide: ChatApiClient, useValue: api },
+          { provide: CRISIS_REDIRECT, useValue: redirect },
+        ],
+      });
+      expect(TestBed.inject(ChatStore).safetyScore()).toBe(3);
+    });
+
+    it('blocks input at once, redirects once after 5 seconds, then locks the session', async () => {
+      api.reply.mockResolvedValue(redirectResponse());
+      store.send('threat');
+      await vi.waitFor(() => expect(store.redirectPending()).toBe(true));
+      vi.useFakeTimers();
+      const remaining = store.redirectAt()! - Date.now();
+      expect(remaining).toBeGreaterThan(4_000);
+      expect(remaining).toBeLessThanOrEqual(5_000);
+      expect(store.safetyScore()).toBe(1);
+
+      const calls = api.reply.mock.calls.length;
+      store.send('anything else');
+      store.reset();
+      expect(api.reply.mock.calls.length).toBe(calls);
+      expect(store.messages().length).toBeGreaterThan(1);
+      expect(redirect).not.toHaveBeenCalled();
+      vi.useRealTimers();
+
+      await vi.waitFor(() => expect(redirect).toHaveBeenCalledTimes(1), { timeout: 6_000 });
+      expect(redirect).toHaveBeenCalledWith(CRISIS_TEXT_LINE_URL);
+      expect(store.redirectPending()).toBe(false);
+      expect(store.locked()).toBe(true);
+      expect(sessionStorage.getItem('meditations.safety.locked.v1')).toBe('1');
+      store.reset();
+      expect(store.messages().length).toBeGreaterThan(1);
+      expect(store.safetyScore()).toBe(1);
+    }, 10_000);
+
+    it('counts down from 5 to 0 and sends the user to crisistextline.org', async () => {
+      api.reply.mockResolvedValue(redirectResponse());
+      vi.useFakeTimers();
+      store.send('threat');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.secondsRemaining()).toBe(5);
+      await vi.advanceTimersByTimeAsync(1_100);
+      expect(store.secondsRemaining()).toBe(4);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(store.secondsRemaining()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(redirect).toHaveBeenCalledWith('https://www.crisistextline.org/');
+      expect(store.secondsRemaining()).toBe(0);
+    });
+
+    it('keeps the redirect after a refresh during the countdown', async () => {
+      api.reply.mockResolvedValue(redirectResponse());
+      store.send('threat');
+      await vi.waitFor(() => expect(store.redirectPending()).toBe(true));
+      TestBed.tick();
+      const storedRedirectAt = store.redirectAt();
+
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          { provide: ChatApiClient, useValue: api },
+          { provide: CRISIS_REDIRECT, useValue: redirect },
+        ],
+      });
+      vi.useFakeTimers();
+      const refreshed = TestBed.inject(ChatStore);
+      expect(refreshed.redirectAt()).toBe(storedRedirectAt);
+      expect(refreshed.safetyBlocked()).toBe(true);
+      vi.advanceTimersByTime(5_100);
+      expect(redirect).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not redirect on reopen because of old messages', async () => {
+      api.reply.mockResolvedValue(redirectResponse());
+      store.send('threat');
+      await vi.waitFor(() => expect(store.redirectPending()).toBe(true));
+      localStorage.setItem('meditations.safety.v1', JSON.stringify({ score: 1, redirectAt: null }));
+      sessionStorage.clear();
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          { provide: ChatApiClient, useValue: api },
+          { provide: CRISIS_REDIRECT, useValue: redirect },
+        ],
+      });
+      const reopened = TestBed.inject(ChatStore);
+      expect(reopened.safetyBlocked()).toBe(false);
+      expect(reopened.safetyScore()).toBe(1);
+      expect(redirect).not.toHaveBeenCalled();
+    });
+
+    it('starts a new conversation at 0', async () => {
+      api.reply.mockResolvedValue(response({ safetyScore: 2 }));
+      store.send('first');
+      await vi.waitFor(() => expect(store.isResponding()).toBe(false));
+      store.reset();
+      expect(store.safetyScore()).toBe(0);
+    });
+  });
+
   it('resets to a single welcome message', () => {
     store.reset();
     expect(store.messages()).toHaveLength(1);
@@ -199,6 +339,8 @@ function response(overrides: Partial<ChatApiResponse> = {}): ChatApiResponse {
     safetyKind: null,
     deferredSafetyTopic: null,
     safetyConfirmationPending: false,
+    safetyScore: 0,
+    safetyRedirect: false,
     message: 'A grounded response.',
     citations: [],
     schedulingProposal: null,
