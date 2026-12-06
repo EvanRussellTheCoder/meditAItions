@@ -86,6 +86,7 @@ describe('pipeline observability', () => {
       currentMessage: 'Schedule meditation Tuesday for person@example.com with sk-secretvalue12345',
       historyMessages: 3,
       decision: decision(),
+      safetyScore: { before: 4, reached: 5, stored: 1, redirect: true },
     });
 
     const line = String(info.mock.calls[0]?.[0]);
@@ -97,6 +98,11 @@ describe('pipeline observability', () => {
       useScheduler: true,
       useSafetyResponse: false,
       historyMessages: 3,
+      safety_score: 1,
+      safetyScoreBefore: 4,
+      safetyScoreReached: 5,
+      safetyScoreChange: 1,
+      safetyRedirect: true,
       currentMessage: 'Schedule meditation Tuesday for [EMAIL REDACTED] with [SECRET REDACTED]',
     });
   });

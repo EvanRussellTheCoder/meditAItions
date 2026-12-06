@@ -2,7 +2,7 @@
   <div class="book-shell" [class.panel-open]="panelOpen()">
     <div class="book-ridge" aria-hidden="true"></div>
 
-    <header class="topbar" [attr.inert]="panelOpen() ? '' : null">
+    <header class="topbar" [attr.inert]="panelOpen() || chat.safetyBlocked() ? '' : null">
       <button
         #menuTrigger
         type="button"
@@ -34,12 +34,16 @@
       #pageViewport
       class="page-viewport"
       id="main-content"
-      [attr.inert]="panelOpen() ? '' : null"
+      [attr.inert]="panelOpen() || chat.safetyBlocked() ? '' : null"
     >
       <router-outlet />
     </main>
 
-    <nav class="bottom-nav" aria-label="Primary navigation" [attr.inert]="panelOpen() ? '' : null">
+    <nav
+      class="bottom-nav"
+      aria-label="Primary navigation"
+      [attr.inert]="panelOpen() || chat.safetyBlocked() ? '' : null"
+    >
       @for (item of navigation; track item.path) {
         <a
           [routerLink]="item.path"
@@ -109,7 +113,12 @@
           }
         </nav>
 
-        <button type="button" class="new-conversation" (click)="startNewConversation()">
+        <button
+          type="button"
+          class="new-conversation"
+          [disabled]="chat.safetyBlocked()"
+          (click)="startNewConversation()"
+        >
           <app-icon name="sparkle" /> Begin a new conversation
         </button>
         <p class="version">Meditations · Private by design</p>
@@ -178,13 +187,59 @@
           <button
             type="button"
             class="danger"
-            [disabled]="chat.isScheduling()"
+            [disabled]="chat.isScheduling() || chat.safetyBlocked()"
             (click)="startNewConversation()"
           >
             Clear conversation
           </button>
         </div>
       </aside>
+    }
+    @if (chat.safetyBlocked()) {
+      <div class="safety-overlay">
+        <section
+          #safetyCard
+          class="safety-card"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="safety-card-title"
+          aria-describedby="safety-card-body"
+          tabindex="-1"
+        >
+          <h2 id="safety-card-title">
+            {{
+              chat.locked()
+                ? 'This conversation has ended'
+                : 'This is too much for the AI to deal with'
+            }}
+          </h2>
+          <div id="safety-card-body">
+            @if (chat.locked()) {
+              <p>
+                Marcus can't continue this conversation. Please reach out to the Crisis Text Line
+                now.
+              </p>
+            } @else {
+              <p>
+                You will be redirected to the Crisis Text Line, a free, 24/7 text hotline in the
+                U.S., in <span class="sr-only">5 seconds.</span>
+              </p>
+              <p class="safety-countdown" aria-hidden="true">{{ chat.secondsRemaining() }}</p>
+            }
+            <p class="safety-number">Text <strong>HOME</strong> to <strong>741741</strong></p>
+            <p>
+              Or call or text <strong>988</strong>, the Suicide &amp; Crisis Lifeline.
+              <strong>If anyone is in immediate danger, call 911 now.</strong>
+            </p>
+            <p>
+              <a href="sms:741741">Open a text to 741741</a> ·
+              <a href="https://www.crisistextline.org/" rel="noopener noreferrer"
+                >crisistextline.org</a
+              >
+            </p>
+          </div>
+        </section>
+      </div>
     }
   </div>
 </div>

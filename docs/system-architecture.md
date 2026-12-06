@@ -315,6 +315,10 @@ An unresolved intent-safety response can additionally carry one postponed topic:
 `safetyConfirmationPending` is a required boolean on every API response. It may be true only on a
 violence `SAFETY` response, and assistant history entries may send it back under the same rule.
 
+`safetyScore` (whole number 0–5) and `safetyRedirect` (boolean) are required on every API response.
+The request may carry the stored `safetyScore`; omitting it means 0 and any other value is rejected
+with 400. See decision 31 in [`conversation-routing-decisions.md`](conversation-routing-decisions.md).
+
 `deferredSafetyTopic` is required and nullable on every API response. A non-null value is valid only
 for an assistant `SAFETY` entry with a self-harm or violence kind. Older stored conversations without
 this field remain compatible.

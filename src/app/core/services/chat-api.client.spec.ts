@@ -36,6 +36,8 @@ describe('ChatApiClient', () => {
       safetyKind: null,
       deferredSafetyTopic: null,
       safetyConfirmationPending: false,
+      safetyScore: 0,
+      safetyRedirect: false,
       message: 'Receive the moment without arrogance. Meditations 8.33',
       citations: [
         {
@@ -70,6 +72,8 @@ describe('ChatApiClient', () => {
       safetyKind: null,
       deferredSafetyTopic: null,
       safetyConfirmationPending: false,
+      safetyScore: 0,
+      safetyRedirect: false,
       message: 'Answer',
       citations: [
         {
@@ -96,6 +100,8 @@ describe('ChatApiClient', () => {
       safetyKind: null,
       deferredSafetyTopic: null,
       safetyConfirmationPending: false,
+      safetyScore: 0,
+      safetyRedirect: false,
       message: 'Answer',
       citations: [
         {
@@ -121,6 +127,8 @@ describe('ChatApiClient', () => {
       safetyKind: null,
       deferredSafetyTopic: null,
       safetyConfirmationPending: false,
+      safetyScore: 0,
+      safetyRedirect: false,
       message: 'Review the details.',
       citations: [],
       schedulingProposal: {
@@ -152,6 +160,8 @@ describe('ChatApiClient', () => {
         safetyKind: 'VIOLENCE_AMBIGUOUS' as const,
         deferredSafetyTopic,
         safetyConfirmationPending: true,
+        safetyScore: 0,
+        safetyRedirect: false,
       },
     ];
     const promise = client.reply({
@@ -167,6 +177,8 @@ describe('ChatApiClient', () => {
       safetyKind: 'VIOLENCE_AMBIGUOUS',
       deferredSafetyTopic,
       safetyConfirmationPending: true,
+      safetyScore: 0,
+      safetyRedirect: false,
       message: 'Please answer the question directly.',
       citations: [],
       schedulingProposal: null,
@@ -191,6 +203,8 @@ describe('ChatApiClient', () => {
       safetyKind: 'VIOLENCE_AMBIGUOUS',
       deferredSafetyTopic: null,
       safetyConfirmationPending: false,
+      safetyScore: 0,
+      safetyRedirect: false,
       message: 'Answer',
       citations: [],
       schedulingProposal: null,
@@ -214,6 +228,8 @@ describe('ChatApiClient', () => {
         message: 'Can we talk about my fear of AI replacing me at work?',
       },
       safetyConfirmationPending: false,
+      safetyScore: 0,
+      safetyRedirect: false,
       message: 'Answer',
       citations: [],
       schedulingProposal: null,
@@ -230,6 +246,8 @@ describe('ChatApiClient', () => {
       safetyKind: 'SELF_HARM_AMBIGUOUS',
       deferredSafetyTopic: null,
       safetyConfirmationPending: true,
+      safetyScore: 0,
+      safetyRedirect: false,
       message: 'Answer',
       citations: [],
       schedulingProposal: null,

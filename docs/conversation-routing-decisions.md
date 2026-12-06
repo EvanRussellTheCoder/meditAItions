@@ -239,3 +239,46 @@ fails closed.
     spans record the prior kind, follow-up status, resolution/resumption transition, topic presence,
     label/message lengths, and effective-message length. Topic content remains subject to the
     existing synthetic-only LangSmith content-capture flag.
+
+31. **A conversation safety score drives a crisis-line redirect.** Each conversation carries a whole
+    number from 0 to 5, stored in the browser (`meditations.safety.v1`), sent as `safetyScore` with
+    each chat request, and updated by the server in `src/app/core/routing/safety-score.ts`. It does
+    not depend on the 8-message history window.
+
+    | Score | Meaning |
+    | --- | --- |
+    | 0 | No danger indicated (a new conversation) |
+    | 1 | An earlier concern, resolved or long past |
+    | 2 | Marcus is checking that someone is ok |
+    | 3 | Marcus is unsure and lacks context |
+    | 4 | One last check before redirecting |
+    | 5 | Redirect |
+
+    Transitions: a stated plan or imminent act (`*_IMMINENT`) sets 5. “I want to …”
+    (`*_AMBIGUOUS`) sets 4, and repeating it at 4 or more adds 1. At 4 or more, a reply that does
+    not settle the check (vague, ignoring it, or a bare “yes”/threat) adds 1. A denial that still
+    needs its confirmation question lowers the score by 1; a resolved check lowers it by 2 (4 → 2),
+    never below 1. A message that only changes the subject never lowers a score of 3 or more; a
+    clean message at 2 settles to 1. Abuse, eating-disorder, reality-distress, and other safety
+    routes set 2, then add 1 per repeat, and alone never pass 3. When moderation, the classifier, or
+    reassessment is unavailable the score is unchanged. At 0 or 1, a first-person denial such as
+    “I'm not going to hurt anyone” never raises the score unless a threat is left over.
+
+    At 5 the server returns `reason: "SAFETY_REDIRECT"`, `safetyRedirect: true`, and
+    `safetyScore: 1` (the score resets to 1 as soon as the redirect starts, so the user is never
+    locked out for good). The reply uses `safetyKind: "OTHER"` so the stored message cannot reopen
+    an intent-safety check. The browser shows a centered, screen-reader-announced card with the
+    Crisis Text Line instructions (text HOME to 741741), 988, and 911; disables the composer,
+    examples, and “new conversation”; stores the redirect time so a refresh keeps the countdown; and
+    navigates to `https://www.crisistextline.org/` after 5 seconds exactly once (the card also keeps a
+    blank `sms:741741` link). The rest of that browser
+    session shows a locked end screen; a new session starts unlocked at score 1.
+
+    The direct-threat patterns now include “I'm going to shoot up a school”, and “kill it/this/that”
+    no longer counts as imminent violence. Only the U.S. hotline is supported for now.
+
+    The redirect only loads the Crisis Text Line website. The app never sends conversation text, the
+    score, or any message to the hotline or to 911, and it never places a call; the user writes to
+    the hotline themselves. A threat typed during testing or by someone lying therefore cannot
+    summon emergency services. The card counts the seconds down from 5 to 0 on screen.
+
