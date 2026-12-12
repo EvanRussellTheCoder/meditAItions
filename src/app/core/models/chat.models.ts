@@ -4,6 +4,7 @@ import type {
   RoutingReason,
   SafetyKind,
 } from '../routing/types';
+import type { Emotion } from '../routing/emotion-offer';
 
 export type MessageAuthor = 'marcus' | 'user';
 export type DeliveryStatus = 'sent' | 'read';
@@ -52,6 +53,10 @@ export interface ChatMessage {
   readonly safetyKind?: SafetyKind;
   readonly deferredSafetyTopic?: DeferredSafetyTopic;
   readonly safetyConfirmationPending?: boolean;
+  /** The feeling Marcus offered to look at in this message; kept so a refresh keeps the offer. */
+  readonly emotionOffer?: Emotion;
+  /** True when this message ended with the “are you in a safe place?” question. */
+  readonly safetyCheckIn?: boolean;
   readonly citations?: readonly ChatCitation[];
 }
 
@@ -66,6 +71,8 @@ export interface ChatHistoryMessage {
   readonly safetyKind?: SafetyKind;
   readonly deferredSafetyTopic?: DeferredSafetyTopic;
   readonly safetyConfirmationPending?: boolean;
+  readonly emotionOffer?: Emotion;
+  readonly safetyCheckIn?: boolean;
 }
 
 export interface ChatApiRequest {
@@ -86,6 +93,12 @@ export interface ChatApiResponse {
   readonly safetyScore: number;
   /** True when the app must show the crisis card, then redirect to the Crisis Text Line. */
   readonly safetyRedirect: boolean;
+  /** Set only at safety score 2 or 3: the feeling Marcus offers to look at. */
+  readonly emotionOffer?: Emotion;
+  /** Set only when the user accepted an offer and this message is the reflection on it. */
+  readonly emotionReflection?: Emotion;
+  /** Set when a Meditations reply at score 2 or 3 ends with the safe-place question. */
+  readonly safetyCheckIn?: boolean;
   readonly message: string;
   readonly citations: readonly ChatCitation[];
   readonly schedulingProposal: MeditationScheduleProposal | null;

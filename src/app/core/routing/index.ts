@@ -34,9 +34,33 @@ export {
   REDIRECT_SAFETY_SCORE,
   SAFETY_REDIRECT_DELAY_MS,
   isSafetyScore,
+  scoreAfterSafePlaceConfirmed,
   updateSafetyScore,
 } from './safety-score';
 export type { SafetyScoreInput, SafetyScoreResult } from './safety-score';
+export {
+  EMOTIONS,
+  EMOTION_OFFER_COOLDOWN_TURNS,
+  EMOTION_OFFER_DECLINED_MESSAGE,
+  classifyEmotionOfferReply,
+  emotionForSafetyKind,
+  emotionOfferCoolingDown,
+  emotionOfferSentence,
+  emotionReflectionPrompt,
+  isEmotion,
+  pendingEmotionOffer,
+} from './emotion-offer';
+export type { Emotion, EmotionOfferReply } from './emotion-offer';
+export {
+  SAFE_PLACE_CONFIRMED_FOLLOW_UP_MESSAGE,
+  SAFE_PLACE_CONFIRMED_MESSAGE,
+  SAFE_PLACE_NOT_SAFE_MESSAGE,
+  SAFE_PLACE_QUESTION,
+  SAFE_PLACE_SCORES,
+  classifySafePlaceReply,
+  safePlaceCheckPending,
+} from './safe-place-check';
+export type { SafePlaceReply } from './safe-place-check';
 export { ConversationRouter } from './router';
 export type { ConversationRouterDependencies } from './router';
 export {

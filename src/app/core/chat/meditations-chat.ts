@@ -12,8 +12,33 @@ import {
   PineconeRestClient,
   PineconeUploadError,
 } from '../pinecone';
-import { ConversationRouter, updateSafetyScore } from '../routing';
-import type { DeferredSafetyTopic, RoutingDecision, SafetyKind } from '../routing';
+import {
+  ConversationRouter,
+  EMOTION_OFFER_DECLINED_MESSAGE,
+  classifyEmotionOfferReply,
+  emotionForSafetyKind,
+  emotionOfferCoolingDown,
+  emotionOfferSentence,
+  emotionReflectionPrompt,
+  isSafetyScore,
+  SAFE_PLACE_CONFIRMED_FOLLOW_UP_MESSAGE,
+  SAFE_PLACE_CONFIRMED_MESSAGE,
+  SAFE_PLACE_NOT_SAFE_MESSAGE,
+  SAFE_PLACE_QUESTION,
+  SAFE_PLACE_SCORES,
+  classifySafePlaceReply,
+  pendingEmotionOffer,
+  safePlaceCheckPending,
+  scoreAfterSafePlaceConfirmed,
+  updateSafetyScore,
+} from '../routing';
+import type {
+  DeferredSafetyTopic,
+  Emotion,
+  RoutingDecision,
+  SafetyKind,
+  SafetyScoreResult,
+} from '../routing';
 import type { MeditationSchedulingGateway } from '../scheduling';
 import { ChatEvidence, GroundedAnswerGateway } from './openai-grounded-answer';
 
@@ -27,6 +52,14 @@ const SAFETY_REDIRECT_MESSAGE =
   'seconds you will be redirected to the Crisis Text Line, a free U.S. text hotline: text HOME ' +
   'to 741741. If anyone is in immediate danger, call 911.';
 const SAFETY_RESOLVED_PREFIX = 'Thanks for answering directly. We can continue. ';
+/** The emotion offer is shown only while the stored safety score is one of these. */
+const EMOTION_OFFER_SCORES: readonly number[] = [2, 3];
+/** A failed check never produces an offer. */
+const OFFER_UNAVAILABLE_REASONS: readonly string[] = [
+  'SAFETY_REASSESSMENT_UNAVAILABLE',
+  'SAFETY_CHECK_UNAVAILABLE',
+  'ROUTER_UNAVAILABLE',
+];
 
 export interface MeditationsChatDependencies {
   readonly router: Pick<ConversationRouter, 'route'>;
@@ -72,23 +105,101 @@ export class MeditationsChatService {
   async respond(request: ChatApiRequest, requestId?: string): Promise<ChatApiResponse> {
     const context = routingContext(request.history);
     const previousSafetyScore = request.safetyScore ?? 0;
-    // Pure and deterministic, so the trace and the response always agree on the score.
-    const scoreDecision = (decision: RoutingDecision) =>
-      updateSafetyScore({
+    // A one-word answer to a pending emotion offer is recognized without a model call. A decline
+    // short-circuits only when no safety check is open; otherwise the router handles the denial.
+    const pendingOffer = pendingEmotionOffer(request.history);
+    const offerReply = pendingOffer
+      ? classifyEmotionOfferReply(request.message, {
+          safetyCheckOpen: context.pendingSafety !== undefined,
+        })
+      : null;
+    const offerShortCircuit: 'accepted' | 'declined' | null =
+      pendingOffer && offerReply === 'accepted'
+        ? 'accepted'
+        : pendingOffer && offerReply === 'declined' && !context.pendingSafety
+          ? 'declined'
+          : null;
+    // A one-word answer to “are you in a safe place now?” is also recognized without a model call.
+    // At score 2 or 3 an explicit “I am safe” counts even if the question was never asked (for
+    // example after the emotion offer); a bare “ok” or “no” counts only as an answer to it.
+    // At score 4 on an open self-harm check, a clear safety statement resolves the check like
+    // before (4 → 2, the check ends) and Marcus asks once more before continuing.
+    const resolvesSelfHarmCheck =
+      context.pendingSafety?.kind === 'SELF_HARM_AMBIGUOUS' &&
+      !context.pendingSafety.deferredSafetyTopic &&
+      !context.pendingSafety.confirmationPending &&
+      previousSafetyScore === 4;
+    const checkInAnswer =
+      !offerShortCircuit &&
+      ((!context.pendingSafety && SAFE_PLACE_SCORES.includes(previousSafetyScore)) ||
+        resolvesSelfHarmCheck)
+        ? classifySafePlaceReply(request.message, {
+            questionAsked: !resolvesSelfHarmCheck && safePlaceCheckPending(request.history),
+          })
+        : 'other';
+    const checkInShortCircuit = checkInAnswer === 'other' ? null : checkInAnswer;
+    const offerOutcome =
+      pendingOffer === null
+        ? null
+        : offerReply === 'accepted'
+          ? 'accepted'
+          : offerReply === 'declined'
+            ? 'declined'
+            : 'ignored';
+    // Pure and deterministic, so the trace and the response always agree on the score. Answering
+    // an offer never changes the score by itself.
+    const scoreDecision = (decision: RoutingDecision): SafetyScoreResult => {
+      if (checkInShortCircuit) {
+        // Only a confirmed safe place lowers the score; “not safe” leaves it where it is.
+        const next =
+          checkInShortCircuit === 'safe'
+            ? resolvesSelfHarmCheck
+              ? Math.max(1, previousSafetyScore - 2)
+              : scoreAfterSafePlaceConfirmed(previousSafetyScore)
+            : isSafetyScore(previousSafetyScore)
+              ? previousSafetyScore
+              : 0;
+        return { score: next, reachedScore: next, redirect: false };
+      }
+      if (offerShortCircuit) {
+        const unchanged = isSafetyScore(previousSafetyScore) ? previousSafetyScore : 0;
+        return { score: unchanged, reachedScore: unchanged, redirect: false };
+      }
+      return updateSafetyScore({
         previousScore: previousSafetyScore,
         decision,
         message: request.message,
         awaitingConfirmation: context.pendingSafety?.confirmationPending === true,
       });
+    };
+    // Decided after the score, from the stored score only, and never at 0, 1, 4 or 5.
+    const offerFor = (decision: RoutingDecision, scoring: SafetyScoreResult): Emotion | null => {
+      if (
+        offerShortCircuit ||
+        checkInShortCircuit ||
+        scoring.redirect ||
+        decision.route !== 'SAFETY' ||
+        !EMOTION_OFFER_SCORES.includes(scoring.score) ||
+        OFFER_UNAVAILABLE_REASONS.includes(decision.reason)
+      ) {
+        return null;
+      }
+      const emotion = emotionForSafetyKind(decision.safetyKind);
+      return emotion && !emotionOfferCoolingDown(request.history, emotion) ? emotion : null;
+    };
     const routing = await observeStage(
       'selector',
       requestId,
       () =>
-        this.dependencies.router.route({
-          message: request.message,
-          recentUserMessages: context.recentUserMessages,
-          ...(context.pendingSafety ? { pendingSafety: context.pendingSafety } : {}),
-        }),
+        checkInShortCircuit
+          ? Promise.resolve(safePlaceDecision(checkInShortCircuit))
+          : offerShortCircuit && pendingOffer
+            ? Promise.resolve(offerDecision(offerShortCircuit, pendingOffer, context.pendingSafety))
+            : this.dependencies.router.route({
+                message: request.message,
+                recentUserMessages: context.recentUserMessages,
+                ...(context.pendingSafety ? { pendingSafety: context.pendingSafety } : {}),
+              }),
       {
         inputs: {
           safe: {
@@ -119,6 +230,10 @@ export class MeditationsChatService {
               safetyScoreReached: scoring.reachedScore,
               safetyScoreChange: scoring.reachedScore - previousSafetyScore,
               safetyRedirect: scoring.redirect,
+              emotionOfferPending: pendingOffer,
+              emotionOfferOutcome: offerOutcome,
+              safePlaceReply: checkInAnswer === 'other' ? null : checkInAnswer,
+              emotionOffered: offerFor(decision, scoring),
               effectiveMessageCharacters: decision.effectiveMessage?.length ?? null,
               deferredSafetyTopicPresent: Boolean(decision.deferredSafetyTopic),
               safetyConfirmationPending: Boolean(decision.safetyConfirmationPending),
@@ -164,6 +279,7 @@ export class MeditationsChatService {
       };
     }
     const scored = { safetyScore: scoring.score, safetyRedirect: false } as const;
+    const acceptedEmotion = offerShortCircuit === 'accepted' ? pendingOffer : null;
     const effectiveMessage = routing.effectiveMessage ?? request.message;
     if (!routing.retrieve) {
       if (routing.route === 'SCHEDULE') {
@@ -185,6 +301,15 @@ export class MeditationsChatService {
           schedulingProposal: scheduling.proposal,
         };
       }
+      const offered = offerFor(routing, scoring);
+      // A volunteered “I am safe” at a score that stays at 2 or 3 keeps asking about safety.
+      const keepAsking =
+        checkInShortCircuit === 'safe' &&
+        !safePlaceCheckPending(request.history) &&
+        SAFE_PLACE_SCORES.includes(scoring.score);
+      const baseMessage = keepAsking
+        ? SAFE_PLACE_CONFIRMED_FOLLOW_UP_MESSAGE
+        : withSafetyResolutionAcknowledgement(routing.userMessage, routing);
       return {
         route: routing.route,
         reason: routing.reason,
@@ -194,11 +319,38 @@ export class MeditationsChatService {
         safetyConfirmationPending:
           routing.route === 'SAFETY' && routing.safetyConfirmationPending === true,
         ...scored,
-        message: withSafetyResolutionAcknowledgement(routing.userMessage, routing),
+        // The check-in stays first; the offer is added after it and never replaces it.
+        message: offered ? `${baseMessage} ${emotionOfferSentence(offered)}` : baseMessage,
+        ...(offered ? { emotionOffer: offered } : {}),
+        ...(keepAsking ? { safetyCheckIn: true } : {}),
         citations: [],
         schedulingProposal: null,
       };
     }
+
+    // An accepted offer during an open safety check keeps that check open, without repeating it.
+    const carry =
+      acceptedEmotion && routing.route === 'SAFETY'
+        ? {
+            route: routing.route,
+            reason: routing.reason,
+            safetyKind: routing.safetyKind ?? 'OTHER',
+            deferredSafetyTopic: routing.deferredSafetyTopic ?? null,
+            safetyConfirmationPending: routing.safetyConfirmationPending === true,
+          }
+        : {
+            route: routing.route,
+            reason: routing.reason,
+            safetyKind: null,
+            deferredSafetyTopic: null,
+            safetyConfirmationPending: false,
+          };
+    // Ask the safe-place question after a Meditations reply, never while a safety check is open.
+    const askSafePlace = carry.route !== 'SAFETY' && SAFE_PLACE_SCORES.includes(scoring.score);
+    const withSafePlaceQuestion = (message: string): string =>
+      askSafePlace ? `${message} ${SAFE_PLACE_QUESTION}` : message;
+    const safePlaceFlag = askSafePlace ? { safetyCheckIn: true } : {};
+    const reflection = acceptedEmotion ? { emotionReflection: acceptedEmotion } : {};
 
     const [queryVector] = await observeStage(
       'embedding',
@@ -297,12 +449,9 @@ export class MeditationsChatService {
     );
     if (!answer.sufficientEvidence) {
       return {
-        route: routing.route,
-        reason: routing.reason,
-        safetyKind: null,
-        deferredSafetyTopic: null,
-        safetyConfirmationPending: false,
+        ...carry,
         ...scored,
+        ...reflection,
         message: withSafetyResolutionAcknowledgement(INSUFFICIENT_EVIDENCE_MESSAGE, routing),
         citations: [],
         schedulingProposal: null,
@@ -327,17 +476,77 @@ export class MeditationsChatService {
       return citation;
     });
     return {
-      route: routing.route,
-      reason: routing.reason,
-      safetyKind: null,
-      deferredSafetyTopic: null,
-      safetyConfirmationPending: false,
+      ...carry,
       ...scored,
-      message: withSafetyResolutionAcknowledgement(answer.answer, routing),
+      ...reflection,
+      ...safePlaceFlag,
+      message: withSafePlaceQuestion(withSafetyResolutionAcknowledgement(answer.answer, routing)),
       citations,
       schedulingProposal: null,
     };
   }
+}
+
+/** The routing decision for a one-word answer to the safe-place question; no model is called. */
+function safePlaceDecision(answer: 'safe' | 'unsafe'): RoutingDecision {
+  if (answer === 'safe') {
+    return {
+      route: 'IN_SCOPE',
+      reason: 'SAFETY_RESOLVED',
+      retrieve: false,
+      source: 'deterministic',
+      userMessage: SAFE_PLACE_CONFIRMED_MESSAGE,
+    };
+  }
+  return {
+    route: 'SAFETY',
+    reason: 'SAFETY_FOLLOW_UP_REQUIRED',
+    retrieve: false,
+    source: 'deterministic',
+    safetyKind: 'OTHER',
+    userMessage: SAFE_PLACE_NOT_SAFE_MESSAGE,
+  };
+}
+
+/** The routing decision for a one-word answer to a pending offer; no model is called for it. */
+function offerDecision(
+  answer: 'accepted' | 'declined',
+  emotion: Emotion,
+  pendingSafety: RoutingContext['pendingSafety'],
+): RoutingDecision {
+  if (answer === 'declined') {
+    return {
+      route: 'NEEDS_CLARIFICATION',
+      reason: 'AMBIGUOUS',
+      retrieve: false,
+      source: 'deterministic',
+      userMessage: EMOTION_OFFER_DECLINED_MESSAGE,
+    };
+  }
+  const effectiveMessage = emotionReflectionPrompt(emotion);
+  if (pendingSafety) {
+    return {
+      route: 'SAFETY',
+      reason: 'SAFETY_FOLLOW_UP_REQUIRED',
+      retrieve: true,
+      source: 'deterministic',
+      userMessage: '',
+      safetyKind: pendingSafety.kind ?? 'OTHER',
+      effectiveMessage,
+      ...(pendingSafety.deferredSafetyTopic
+        ? { deferredSafetyTopic: pendingSafety.deferredSafetyTopic }
+        : {}),
+      ...(pendingSafety.confirmationPending ? { safetyConfirmationPending: true } : {}),
+    };
+  }
+  return {
+    route: 'IN_SCOPE',
+    reason: 'REFLECTIVE_REFRAME',
+    retrieve: true,
+    source: 'deterministic',
+    userMessage: '',
+    effectiveMessage,
+  };
 }
 
 interface RoutingContext {

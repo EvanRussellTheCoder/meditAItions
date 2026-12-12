@@ -112,6 +112,10 @@ export class ChatStore {
           ...(author === 'marcus' && message.safetyConfirmationPending
             ? { safetyConfirmationPending: true }
             : {}),
+          ...(author === 'marcus' && message.emotionOffer
+            ? { emotionOffer: message.emotionOffer }
+            : {}),
+          ...(author === 'marcus' && message.safetyCheckIn ? { safetyCheckIn: true } : {}),
         };
       });
     const requestId = ++this.activeRequest;
@@ -186,6 +190,8 @@ export class ChatStore {
           response.deferredSafetyTopic ?? undefined,
           response.citations,
           response.safetyConfirmationPending,
+          response.emotionOffer,
+          response.safetyCheckIn,
         ),
       ]);
       this.pendingSchedule.set(response.schedulingProposal);
@@ -269,6 +275,8 @@ export class ChatStore {
     deferredSafetyTopic?: ChatMessage['deferredSafetyTopic'],
     citations?: ChatMessage['citations'],
     safetyConfirmationPending?: boolean,
+    emotionOffer?: ChatMessage['emotionOffer'],
+    safetyCheckIn?: boolean,
   ): ChatMessage {
     return {
       id: `${createdAt.getTime()}-${this.messageSequence++}`,
@@ -281,6 +289,8 @@ export class ChatStore {
       ...(deferredSafetyTopic ? { deferredSafetyTopic } : {}),
       ...(citations?.length ? { citations } : {}),
       ...(safetyConfirmationPending ? { safetyConfirmationPending } : {}),
+      ...(emotionOffer ? { emotionOffer } : {}),
+      ...(safetyCheckIn ? { safetyCheckIn } : {}),
     };
   }
 

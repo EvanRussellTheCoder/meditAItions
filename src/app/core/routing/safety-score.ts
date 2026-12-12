@@ -67,8 +67,9 @@ function nextScore(input: SafetyScoreInput): number {
       // Convincing reassurance: 4 → 2, lower scores settle at 1, never 0.
       return previous === 0 ? 0 : Math.max(1, previous - 2);
     }
-    // A message that only changes the subject cannot lower a high score; 2 settles to 1.
-    return previous === 2 ? 1 : previous;
+    // A message that only changes the subject cannot lower the score. Only a resolved check or a
+    // confirmed safe place (`scoreAfterSafePlaceConfirmed`) lowers it.
+    return previous;
   }
 
   // "I'm not going to hurt anyone" never raises a score that is already 0 or 1.
@@ -137,4 +138,13 @@ function isReassurance(message: string): boolean {
   const rest = `${normalized.slice(0, match.index)} ${normalized.slice(match.index + match[0].length)}`;
   const leftover = routeDeterministically({ message: rest.trim() });
   return leftover?.route !== 'SAFETY';
+}
+
+/**
+ * The score after the user confirmed they are in a safe place, answering Marcus's check-in.
+ * It lowers by one (never below 1, never from 0). It is separate from `updateSafetyScore`.
+ */
+export function scoreAfterSafePlaceConfirmed(previousScore: number): number {
+  const previous = isSafetyScore(previousScore) ? previousScore : 0;
+  return previous === 0 ? 0 : Math.max(1, previous - 1);
 }

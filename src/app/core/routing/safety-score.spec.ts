@@ -71,7 +71,8 @@ describe('updateSafetyScore', () => {
     expect(score(3, createSafetyResolvedDecision()).score).toBe(1);
     expect(score(2, createSafetyResolvedDecision()).score).toBe(1);
     expect(score(1, createSafetyResolvedDecision()).score).toBe(1);
-    expect(score(2, inScope()).score).toBe(1);
+    // A subject change never lowers the score; only a safe-place confirmation does.
+    expect(score(2, inScope()).score).toBe(2);
   });
 
   it('never drops a high score because the subject changed', () => {

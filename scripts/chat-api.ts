@@ -36,6 +36,7 @@ import {
   OpenAIScopeClassifier,
   SAFETY_KINDS,
   isDeferredSafetyTopic,
+  isEmotion,
   isIntentSafetyKind,
   isSafetyKind,
   isSafetyScore,
@@ -205,6 +206,9 @@ async function main(): Promise<void> {
                     safetyConfirmationPending: result.safetyConfirmationPending,
                     safetyScore: result.safetyScore,
                     safetyRedirect: result.safetyRedirect,
+                    emotionOffer: result.emotionOffer ?? null,
+                    emotionReflection: result.emotionReflection ?? null,
+                    safetyCheckIn: result.safetyCheckIn === true,
                     citationCount: result.citations.length,
                     citationReferences: result.citations.map((item) => item.canonicalRef),
                     schedulingProposalPresent: result.schedulingProposal !== null,
@@ -434,6 +438,8 @@ function validateHistoryMessage(value: unknown): ChatHistoryMessage {
   const safetyKind = record['safetyKind'];
   const deferredSafetyTopic = record['deferredSafetyTopic'];
   const safetyConfirmationPending = record['safetyConfirmationPending'];
+  const emotionOffer = record['emotionOffer'];
+  const safetyCheckIn = record['safetyCheckIn'];
   if (
     (author !== 'user' && author !== 'marcus') ||
     typeof content !== 'string' ||
@@ -462,7 +468,10 @@ function validateHistoryMessage(value: unknown): ChatHistoryMessage {
       (author !== 'marcus' ||
         route !== 'SAFETY' ||
         !isViolenceSafetyKind(safetyKind) ||
-        typeof safetyConfirmationPending !== 'boolean'))
+        typeof safetyConfirmationPending !== 'boolean')) ||
+    (emotionOffer !== undefined &&
+      (author !== 'marcus' || route !== 'SAFETY' || !isEmotion(emotionOffer))) ||
+    (safetyCheckIn !== undefined && (author !== 'marcus' || typeof safetyCheckIn !== 'boolean'))
   ) {
     throw new ClientRequestError(400, 'History contains invalid routing metadata.');
   }
@@ -475,6 +484,8 @@ function validateHistoryMessage(value: unknown): ChatHistoryMessage {
       : {}),
     ...(isDeferredSafetyTopic(deferredSafetyTopic) ? { deferredSafetyTopic } : {}),
     ...(safetyConfirmationPending === true ? { safetyConfirmationPending } : {}),
+    ...(isEmotion(emotionOffer) ? { emotionOffer } : {}),
+    ...(safetyCheckIn === true ? { safetyCheckIn } : {}),
   };
 }
 
