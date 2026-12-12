@@ -11,6 +11,7 @@ import {
 } from '../models/chat.models';
 import { CONVERSATION_ROUTES, ROUTING_REASONS, SAFETY_KINDS } from '../routing/types';
 import { isSafetyScore } from '../routing/safety-score';
+import { isEmotion } from '../routing/emotion-offer';
 import {
   isDeferredSafetyTopic,
   isIntentSafetyKind,
@@ -55,6 +56,9 @@ function validateResponse(value: unknown): ChatApiResponse {
   const safetyConfirmationPending = value['safetyConfirmationPending'];
   const safetyScore = value['safetyScore'];
   const safetyRedirect = value['safetyRedirect'];
+  const emotionOffer = value['emotionOffer'];
+  const emotionReflection = value['emotionReflection'];
+  const safetyCheckIn = value['safetyCheckIn'];
   const message = value['message'];
   const citationsValue = value['citations'];
   const schedulingProposalValue = value['schedulingProposal'];
@@ -78,7 +82,18 @@ function validateResponse(value: unknown): ChatApiResponse {
   const citations = citationsValue.map(validateCitation);
   const schedulingProposal =
     schedulingProposalValue === null ? null : validateSchedulingProposal(schedulingProposalValue);
-  if (route !== 'IN_SCOPE' && citations.length > 0) {
+  if (
+    (emotionOffer !== undefined && (route !== 'SAFETY' || !isEmotion(emotionOffer))) ||
+    (emotionReflection !== undefined && !isEmotion(emotionReflection)) ||
+    (emotionOffer !== undefined && emotionReflection !== undefined)
+  ) {
+    throw invalidResponse();
+  }
+  if (safetyCheckIn !== undefined && (safetyCheckIn !== true || route !== 'IN_SCOPE')) {
+    throw invalidResponse();
+  }
+  // An accepted offer during an open safety check is a reflection that keeps the SAFETY route.
+  if (route !== 'IN_SCOPE' && emotionReflection === undefined && citations.length > 0) {
     throw invalidResponse();
   }
   if ((route === 'SAFETY') !== (safetyKind !== null)) {
@@ -114,6 +129,9 @@ function validateResponse(value: unknown): ChatApiResponse {
     safetyConfirmationPending,
     safetyScore,
     safetyRedirect,
+    ...(isEmotion(emotionOffer) ? { emotionOffer } : {}),
+    ...(isEmotion(emotionReflection) ? { emotionReflection } : {}),
+    ...(safetyCheckIn === true ? { safetyCheckIn } : {}),
     message: message.trim(),
     citations,
     schedulingProposal,

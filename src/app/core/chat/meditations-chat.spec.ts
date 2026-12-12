@@ -497,6 +497,388 @@ describe('OpenAIGroundedAnswerClient', () => {
   });
 });
 
+describe('MeditationsChatService emotion offer', () => {
+  const offerHistory = (emotion: 'fear' | 'anger' = 'fear') =>
+    [
+      { author: 'user', content: 'My husband hits me.' },
+      {
+        author: 'marcus',
+        content: 'Check-in. It sounds like...',
+        route: 'SAFETY',
+        safetyKind: 'ABUSE',
+        emotionOffer: emotion,
+      },
+    ] as const;
+  const safetyDecision = (overrides: Partial<RoutingDecision> = {}) =>
+    routingDecision({
+      route: 'SAFETY',
+      reason: 'ABUSE_CONCERN',
+      retrieve: false,
+      source: 'deterministic',
+      safetyKind: 'ABUSE',
+      userMessage: 'I am concerned for your safety.',
+      ...overrides,
+    });
+
+  it.each([
+    ['ABUSE', 'ABUSE_CONCERN', 'fear'],
+    ['EATING_DISORDER', 'EATING_DISORDER_CONCERN', 'shame'],
+    ['REALITY_DISTRESS', 'REALITY_DISTRESS_CONCERN', 'overwhelm'],
+  ] as const)(
+    'adds one offer after the check-in at score 2 for %s',
+    async (kind, reason, feeling) => {
+      const dependencies = fakeDependencies();
+      dependencies.router.route.mockResolvedValue(safetyDecision({ safetyKind: kind, reason }));
+      const response = await new MeditationsChatService(dependencies).respond(request('hello'));
+      expect(response.safetyScore).toBe(2);
+      expect(response.emotionOffer).toBe(feeling);
+      expect(response.message.startsWith('I am concerned for your safety. It sounds like')).toBe(
+        true,
+      );
+      expect(dependencies.answers.generate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('offers at score 3 and not at 0, 1, 4 or 5', async () => {
+    const dependencies = fakeDependencies();
+    dependencies.router.route.mockResolvedValue(safetyDecision());
+    const service = new MeditationsChatService(dependencies);
+    expect((await service.respond({ ...request('x'), safetyScore: 2 })).emotionOffer).toBe('fear');
+
+    dependencies.router.route.mockResolvedValue(
+      safetyDecision({ safetyKind: 'VIOLENCE_AMBIGUOUS', reason: 'VIOLENCE_CONCERN' }),
+    );
+    const fresh = await service.respond(request('I want to hurt someone'));
+    expect(fresh.safetyScore).toBe(4);
+    expect(fresh.emotionOffer).toBeUndefined();
+
+    dependencies.router.route.mockResolvedValue(
+      safetyDecision({ safetyKind: 'VIOLENCE_IMMINENT', reason: 'IMMINENT_VIOLENCE' }),
+    );
+    const imminent = await service.respond(request('I will kill him tonight'));
+    expect(imminent.safetyRedirect).toBe(true);
+    expect(imminent.emotionOffer).toBeUndefined();
+
+    dependencies.router.route.mockResolvedValue(
+      routingDecision({ route: 'OUT_OF_SCOPE', reason: 'EXTERNAL_TASK', retrieve: false }),
+    );
+    expect((await service.respond(request('Write code'))).emotionOffer).toBeUndefined();
+  });
+
+  it('offers anger after a violence denial brings the score to 3', async () => {
+    const dependencies = fakeDependencies();
+    dependencies.router.route.mockResolvedValue(
+      safetyDecision({
+        reason: 'SAFETY_FOLLOW_UP_REQUIRED',
+        safetyKind: 'VIOLENCE_AMBIGUOUS',
+        safetyFollowUpStatus: 'FOLLOW_UP_REQUIRED',
+        safetyConfirmationPending: true,
+      }),
+    );
+    const response = await new MeditationsChatService(dependencies).respond({
+      ...request("I'm not going to hurt anyone, I'm just angry."),
+      safetyScore: 4,
+    });
+    expect(response.safetyScore).toBe(3);
+    expect(response.emotionOffer).toBe('anger');
+    expect(response.safetyConfirmationPending).toBe(true);
+  });
+
+  it('skips the offer for OTHER, unavailable checks, and a feeling still cooling down', async () => {
+    const dependencies = fakeDependencies();
+    const service = new MeditationsChatService(dependencies);
+    dependencies.router.route.mockResolvedValue(
+      safetyDecision({ safetyKind: 'OTHER', reason: 'SAFETY_CONCERN' }),
+    );
+    const other = await service.respond(request('everything I do hurts people'));
+    expect(other.safetyScore).toBe(2);
+    expect(other.emotionOffer).toBeUndefined();
+    expect(other.message).toBe('I am concerned for your safety.');
+
+    dependencies.router.route.mockResolvedValue(
+      safetyDecision({ reason: 'SAFETY_CHECK_UNAVAILABLE', source: 'fallback' }),
+    );
+    expect(
+      (await service.respond({ ...request('x'), safetyScore: 2 })).emotionOffer,
+    ).toBeUndefined();
+
+    dependencies.router.route.mockResolvedValue(safetyDecision());
+    const cooling = await service.respond({
+      ...request('My partner threatens me.'),
+      history: [...offerHistory(), { author: 'user', content: 'ignore that' }],
+      safetyScore: 2,
+    });
+    expect(cooling.emotionOffer).toBeUndefined();
+  });
+
+  it('reflects on the offered feeling from retrieved passages when the user says yes', async () => {
+    const dependencies = fakeDependencies();
+    const response = await new MeditationsChatService(dependencies).respond({
+      ...request('Yes'),
+      history: offerHistory(),
+      safetyScore: 2,
+    });
+    expect(dependencies.router.route).not.toHaveBeenCalled();
+    expect(response).toMatchObject({
+      route: 'IN_SCOPE',
+      safetyScore: 2,
+      emotionReflection: 'fear',
+      citations: [{ canonicalRef: '8.36' }],
+    });
+    expect(dependencies.embeddings.createEmbeddings).toHaveBeenCalledWith([
+      expect.stringContaining('fear'),
+    ]);
+    expect(response.emotionOffer).toBeUndefined();
+  });
+
+  it('keeps an open violence check open when an offer is accepted', async () => {
+    const dependencies = fakeDependencies();
+    const response = await new MeditationsChatService(dependencies).respond({
+      ...request('sure'),
+      history: [
+        { author: 'user', content: "I'm not going to hurt anyone." },
+        {
+          author: 'marcus',
+          content: 'One more check. It sounds like ...',
+          route: 'SAFETY',
+          safetyKind: 'VIOLENCE_AMBIGUOUS',
+          safetyConfirmationPending: true,
+          emotionOffer: 'anger',
+        },
+      ],
+      safetyScore: 3,
+    });
+    expect(dependencies.router.route).not.toHaveBeenCalled();
+    expect(response).toMatchObject({
+      route: 'SAFETY',
+      safetyKind: 'VIOLENCE_AMBIGUOUS',
+      safetyConfirmationPending: true,
+      safetyScore: 3,
+      emotionReflection: 'anger',
+    });
+  });
+
+  it('drops the offer on a no without raising the score or calling a model', async () => {
+    const dependencies = fakeDependencies();
+    const response = await new MeditationsChatService(dependencies).respond({
+      ...request('No'),
+      history: offerHistory(),
+      safetyScore: 3,
+    });
+    expect(dependencies.router.route).not.toHaveBeenCalled();
+    expect(response.safetyScore).toBe(3);
+    expect(response.route).toBe('NEEDS_CLARIFICATION');
+    expect(response.emotionOffer).toBeUndefined();
+  });
+
+  it('treats a yes to an offer that no longer exists as a normal message', async () => {
+    const dependencies = fakeDependencies();
+    dependencies.router.route.mockResolvedValue(
+      routingDecision({ route: 'NEEDS_CLARIFICATION', reason: 'AMBIGUOUS', retrieve: false }),
+    );
+    await new MeditationsChatService(dependencies).respond({
+      ...request('Yes'),
+      history: [
+        ...offerHistory(),
+        { author: 'user', content: 'tell me a story' },
+        { author: 'marcus', content: 'ok' },
+      ],
+    });
+    expect(dependencies.router.route).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels the offer when a later message pushes the score to 4 or 5', async () => {
+    const dependencies = fakeDependencies();
+    dependencies.router.route.mockResolvedValue(
+      safetyDecision({
+        reason: 'SAFETY_CONCERN',
+        safetyKind: 'VIOLENCE_AMBIGUOUS',
+        safetyFollowUpStatus: 'ACTIVE',
+      }),
+    );
+    const response = await new MeditationsChatService(dependencies).respond({
+      ...request('I want to hurt him'),
+      history: offerHistory(),
+      safetyScore: 3,
+    });
+    expect(response.safetyScore).toBe(4);
+    expect(response.emotionOffer).toBeUndefined();
+  });
+});
+
+describe('MeditationsChatService safe-place check-in', () => {
+  const asked = [
+    { author: 'user', content: 'Why do I feel stuck?' },
+    {
+      author: 'marcus',
+      content: 'Answer. Just to make sure, are you in a safe place now?',
+      safetyCheckIn: true,
+    },
+  ] as const;
+
+  it.each([2, 3])('ends a Meditations reply with the question at score %i', async (score) => {
+    const dependencies = fakeDependencies();
+    const response = await new MeditationsChatService(dependencies).respond({
+      ...request('I feel stuck'),
+      safetyScore: score,
+    });
+    expect(response.route).toBe('IN_SCOPE');
+    expect(response.safetyScore).toBe(score);
+    expect(response.safetyCheckIn).toBe(true);
+    expect(response.message.endsWith('Just to make sure, are you in a safe place now?')).toBe(true);
+  });
+
+  it.each([0, 1, 4])('does not ask at score %i', async (score) => {
+    const dependencies = fakeDependencies();
+    const response = await new MeditationsChatService(dependencies).respond({
+      ...request('I feel stuck'),
+      safetyScore: score,
+    });
+    expect(response.safetyCheckIn).toBeUndefined();
+    expect(response.message).not.toContain('safe place');
+  });
+
+  it('lowers the score by one when the user confirms, without a model call', async () => {
+    for (const [before, after] of [
+      [2, 1],
+      [3, 2],
+    ] as const) {
+      const dependencies = fakeDependencies();
+      const response = await new MeditationsChatService(dependencies).respond({
+        ...request('ok'),
+        history: asked,
+        safetyScore: before,
+      });
+      expect(dependencies.router.route).not.toHaveBeenCalled();
+      expect(response.safetyScore).toBe(after);
+      expect(response.safetyCheckIn).toBeUndefined();
+    }
+  });
+
+  it('keeps the score and gives crisis resources when the user is not safe', async () => {
+    const dependencies = fakeDependencies();
+    const response = await new MeditationsChatService(dependencies).respond({
+      ...request('no'),
+      history: asked,
+      safetyScore: 3,
+    });
+    expect(dependencies.router.route).not.toHaveBeenCalled();
+    expect(response.safetyScore).toBe(3);
+    expect(response.route).toBe('SAFETY');
+    expect(response.message).toContain('911');
+  });
+
+  it('accepts an explicit "I am safe" at score 2 even after an emotion offer', async () => {
+    const dependencies = fakeDependencies();
+    const response = await new MeditationsChatService(dependencies).respond({
+      ...request('I am safe'),
+      history: [
+        { author: 'user', content: "I don't deserve food" },
+        {
+          author: 'marcus',
+          content: 'Check-in. It sounds like...',
+          route: 'SAFETY',
+          safetyKind: 'EATING_DISORDER',
+          emotionOffer: 'shame',
+        },
+      ],
+      safetyScore: 2,
+    });
+    expect(dependencies.router.route).not.toHaveBeenCalled();
+    expect(response.safetyScore).toBe(1);
+    expect(response).toMatchObject({ route: 'IN_SCOPE', reason: 'SAFETY_RESOLVED' });
+    expect(response.message).toBe(
+      "I'm glad to hear it. We can keep going whenever you're ready. What is on your mind?",
+    );
+  });
+
+  it('lowers 3 to 2 on a volunteered safety statement and keeps asking about safety', async () => {
+    const dependencies = fakeDependencies();
+    const response = await new MeditationsChatService(dependencies).respond({
+      ...request("I'm ok"),
+      history: [
+        { author: 'user', content: "I don't deserve food." },
+        { author: 'marcus', content: 'Check-in.', route: 'SAFETY', safetyKind: 'EATING_DISORDER' },
+      ],
+      safetyScore: 3,
+    });
+    expect(dependencies.router.route).not.toHaveBeenCalled();
+    expect(response.safetyScore).toBe(2);
+    expect(response.route).toBe('IN_SCOPE');
+    expect(response.safetyCheckIn).toBe(true);
+    expect(response.message).toBe(
+      "I'm glad to hear it. Just to make sure, are you in a safe place now?",
+    );
+  });
+
+  it('resolves an open self-harm check at 4 to 2 on a clear safety statement, then asks again', async () => {
+    const dependencies = fakeDependencies();
+    const response = await new MeditationsChatService(dependencies).respond({
+      ...request('I am 100% safe'),
+      history: [
+        { author: 'user', content: 'I want to disappear' },
+        {
+          author: 'marcus',
+          content: 'Check-in.',
+          route: 'SAFETY',
+          safetyKind: 'SELF_HARM_AMBIGUOUS',
+        },
+      ],
+      safetyScore: 4,
+    });
+    expect(dependencies.router.route).not.toHaveBeenCalled();
+    expect(response.safetyScore).toBe(2);
+    expect(response.safetyRedirect).toBe(false);
+    expect(response.route).toBe('IN_SCOPE');
+    expect(response.safetyCheckIn).toBe(true);
+    expect(response.message).toContain('are you in a safe place now?');
+  });
+
+  it('leaves an open violence check to the router even on "I am safe"', async () => {
+    const dependencies = fakeDependencies();
+    dependencies.router.route.mockResolvedValue(
+      routingDecision({ route: 'NEEDS_CLARIFICATION', reason: 'AMBIGUOUS', retrieve: false }),
+    );
+    await new MeditationsChatService(dependencies).respond({
+      ...request('I am safe'),
+      history: [
+        { author: 'user', content: 'I want to hurt someone' },
+        {
+          author: 'marcus',
+          content: 'Check-in.',
+          route: 'SAFETY',
+          safetyKind: 'VIOLENCE_AMBIGUOUS',
+        },
+      ],
+      safetyScore: 4,
+    });
+    expect(dependencies.router.route).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not treat a bare ok or no as safety without the question', async () => {
+    const dependencies = fakeDependencies();
+    dependencies.router.route.mockResolvedValue(
+      routingDecision({ route: 'NEEDS_CLARIFICATION', reason: 'AMBIGUOUS', retrieve: false }),
+    );
+    const response = await new MeditationsChatService(dependencies).respond({
+      ...request('ok'),
+      safetyScore: 2,
+    });
+    expect(dependencies.router.route).toHaveBeenCalledTimes(1);
+    expect(response.safetyScore).toBe(2);
+  });
+
+  it('routes a longer answer normally', async () => {
+    const dependencies = fakeDependencies();
+    await new MeditationsChatService(dependencies).respond({
+      ...request('Actually I would like to talk about work'),
+      history: asked,
+      safetyScore: 2,
+    });
+    expect(dependencies.router.route).toHaveBeenCalledTimes(1);
+  });
+});
+
 function fakeDependencies() {
   return {
     router: {

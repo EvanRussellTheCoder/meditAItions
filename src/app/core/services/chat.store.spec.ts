@@ -122,6 +122,40 @@ describe('ChatStore', () => {
     );
   });
 
+  it('keeps a pending emotion offer across a refresh, resends it, and clears it on reset', async () => {
+    api.reply.mockResolvedValue(
+      response({
+        route: 'SAFETY',
+        reason: 'ABUSE_CONCERN',
+        safetyKind: 'ABUSE',
+        safetyScore: 2,
+        emotionOffer: 'fear',
+      }),
+    );
+    store.send('My husband hits me.');
+    await vi.waitFor(() => expect(store.isResponding()).toBe(false));
+    expect(store.messages().at(-1)?.emotionOffer).toBe('fear');
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ChatApiClient, useValue: api },
+        { provide: CRISIS_REDIRECT, useValue: redirect },
+      ],
+    });
+    const reopened = TestBed.inject(ChatStore);
+    expect(reopened.messages().at(-1)?.emotionOffer).toBe('fear');
+    reopened.send('Yes');
+    expect(api.reply).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        history: expect.arrayContaining([expect.objectContaining({ emotionOffer: 'fear' })]),
+      }),
+    );
+    await vi.waitFor(() => expect(reopened.isResponding()).toBe(false));
+    reopened.reset();
+    expect(reopened.messages().some((message) => message.emotionOffer)).toBe(false);
+  });
+
   it('ignores a late response after the conversation is reset', async () => {
     let resolveReply!: (value: ChatApiResponse) => void;
     api.reply.mockReturnValue(
